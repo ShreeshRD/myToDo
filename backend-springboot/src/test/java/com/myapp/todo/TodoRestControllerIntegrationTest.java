@@ -842,6 +842,51 @@ class TodoRestControllerIntegrationTest {
                 assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
         }
 
+        @Test
+        @Order(25)
+        @DisplayName("POST /todo/patch/{id} - estimatedMinutes set, timeline, then clear")
+        void testPatchEstimatedMinutes() {
+                // Arrange
+                TodoItem createdTask = createTask("Estimated", "Work");
+                Long taskId = createdTask.getId();
+
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_JSON);
+
+                java.util.Map<String, String> setFields = new java.util.LinkedHashMap<>();
+                setFields.put("estimatedMinutes", "45");
+
+                // Act
+                ResponseEntity<TodoOperationResult> setResponse = restTemplate.postForEntity(
+                                baseUrl + "/patch/" + taskId,
+                                new HttpEntity<>(setFields, headers), TodoOperationResult.class);
+
+                // Assert - set
+                assertThat(setResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(setResponse.getBody()).isNotNull();
+                assertThat(setResponse.getBody().getItem().getEstimatedMinutes()).isEqualTo(45);
+
+                // Estimate edit appears on the activity timeline.
+                ResponseEntity<List<TaskEvent>> eventsResponse = restTemplate.exchange(
+                                baseUrl + "/events/" + taskId, HttpMethod.GET, null,
+                                new ParameterizedTypeReference<List<TaskEvent>>() {
+                                });
+                assertThat(eventsResponse.getBody()).anyMatch(e -> e.getDetail() != null
+                                && e.getDetail().contains("estimate"));
+
+                // Act - clear
+                java.util.Map<String, String> clearFields = new java.util.LinkedHashMap<>();
+                clearFields.put("estimatedMinutes", "null");
+                ResponseEntity<TodoOperationResult> clearResponse = restTemplate.postForEntity(
+                                baseUrl + "/patch/" + taskId,
+                                new HttpEntity<>(clearFields, headers), TodoOperationResult.class);
+
+                // Assert - clear
+                assertThat(clearResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(clearResponse.getBody()).isNotNull();
+                assertThat(clearResponse.getBody().getItem().getEstimatedMinutes()).isNull();
+        }
+
         /**
          * Helper method to create a task for testing
          */

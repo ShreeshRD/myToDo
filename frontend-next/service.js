@@ -141,10 +141,14 @@ export const pushTask = async (id, reason, date) => {
  * @param {number} priority - Task priority (0-4)
  * @param {string} repeatType - Repeat pattern type
  * @param {number} repeatDuration - Repeat duration value
+ * @param {boolean} longTerm - Whether the task is long-term
+ * @param {number|null} goalId - Linked goal id
+ * @param {number|null} estimatedMinutes - Explicit estimate in minutes (set via a
+ *   follow-up patch because /todo/add is query-param only)
  * @returns {Promise<Object>} Created task item
  * @throws {Error} If the creation fails
  */
-export const addTask = async (task, tdate, category = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, longTerm = false, goalId = null) => {
+export const addTask = async (task, tdate, category = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, longTerm = false, goalId = null, estimatedMinutes = null) => {
 	return globalMutationQueue.enqueue(async () => {
 		try {
 			const params = {
@@ -160,7 +164,16 @@ export const addTask = async (task, tdate, category = "None", priority = 0, repe
 				params.goalId = goalId;
 			}
 			const response = await axios.post(`${API_URL}/add`, null, { params });
-			return response.data.item;
+			let item = response.data.item;
+			// Same queue slot as the create so no other mutation can interleave.
+			// Raw axios here (not updateTaskFields) to avoid re-entering the queue.
+			if (estimatedMinutes != null && estimatedMinutes > 0) {
+				const patch = await axios.post(`${API_URL}/patch/${item.id}`, {
+					estimatedMinutes: String(estimatedMinutes),
+				});
+				item = patch.data.item ?? item;
+			}
+			return item;
 		} catch (error) {
 			console.error('Error adding task:', error);
 			throw error;

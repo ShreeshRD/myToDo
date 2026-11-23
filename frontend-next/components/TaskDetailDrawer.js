@@ -7,6 +7,7 @@ import { useTasks } from '../contexts/TaskContext';
 import { useUI } from '../contexts/UIContext';
 import { getTaskEvents, getSubtasks, addSubtask, updateSubtask, reorderSubtasks, deleteSubtask } from '../service';
 import { formatTimeTaken } from '../lib/dateHelpers';
+import { effectiveEstimateMinutes, formatMinutes } from '../lib/taskHelpers';
 import '../styles/TaskDetailDrawer.css';
 
 const EVENT_LABELS = {
@@ -99,7 +100,7 @@ function TaskEventTimeline({ task }) {
             });
         return () => { cancelled = true; };
     }, [task?.id, task?.complete, task?.completedAt, task?.description,
-        task?.name, task?.category, task?.taskDate]);
+        task?.name, task?.category, task?.taskDate, task?.estimatedMinutes]);
 
     // Ignore a previous task's timeline while the new one loads.
     if (!task || state.taskId !== task.id) {
@@ -371,11 +372,42 @@ function TaskDetailDrawer() {
 
     if (!task || showPopup || typeof document === 'undefined') return null;
 
+    const effectiveEstimate = effectiveEstimateMinutes(task);
+    // Offer to promote tracked time into the explicit estimate only while
+    // no explicit estimate is set (fallback is already displayed either way).
+    const canUseTrackedAsEstimate = task.timeTaken > 0 && !(task.estimatedMinutes > 0);
+
+    const useTrackedAsEstimate = () => {
+        const minutes = Math.ceil(task.timeTaken / 60000);
+        if (minutes > 0) {
+            updateTask(task.id, 'estimatedMinutes', minutes, task.taskDate);
+        }
+    };
+
     const metaRows = [
         task.category && task.category !== 'None' ? { label: 'Project', value: `#${task.category}` } : null,
         { label: 'Scheduled', value: task.taskDate ? dayjs(task.taskDate).format('ddd D MMM YYYY') : '—' },
         task.assignedTime && task.assignedTime !== 'null'
             ? { label: 'Time', value: dayjs(`2000-01-01T${task.assignedTime}`).format('h:mm A') }
+            : null,
+        effectiveEstimate != null
+            ? {
+                label: 'Estimate',
+                value: (
+                    <span className="drawer-estimate">
+                        <span>{formatMinutes(effectiveEstimate)}</span>
+                        {canUseTrackedAsEstimate && (
+                            <button
+                                type="button"
+                                className="drawer-use-estimate"
+                                onClick={useTrackedAsEstimate}
+                            >
+                                Use as estimate
+                            </button>
+                        )}
+                    </span>
+                ),
+            }
             : null,
         task.createdAt
             ? { label: 'Created', value: dayjs(task.createdAt).format('D MMM YYYY, h:mm A') }

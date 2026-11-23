@@ -142,6 +142,7 @@ class TodoServiceTest {
         sampleItem.setRepeatDuration(1);
         sampleItem.setPriority(2);
         sampleItem.setLongTerm(true);
+        sampleItem.setEstimatedMinutes(45);
         when(repository.findById(1L)).thenReturn(Optional.of(sampleItem));
         when(repository.findByTaskDate(LocalDate.of(2026, 10, 29))).thenReturn(new ArrayList<>());
         when(repository.save(any(TodoItem.class))).thenAnswer(invocation -> {
@@ -166,6 +167,7 @@ class TodoServiceTest {
         assertTrue(next.isLongTerm());
         assertEquals(TodoItem.RepeatPattern.EVERY_X_DAYS, next.getRepeatType());
         assertEquals(1, next.getRepeatDuration());
+        assertEquals(45, next.getEstimatedMinutes());
         assertFalse(next.isComplete());
         verify(taskEventService).record(eq(2L), eq("CREATED"), contains("Next occurrence"));
     }
@@ -351,6 +353,7 @@ class TodoServiceTest {
         Subtask done = new Subtask(1L, "Already done", 0);
         done.setDone(true);
         Subtask open = new Subtask(1L, "Still open", 1);
+        sampleItem.setEstimatedMinutes(30);
         when(repository.findById(1L)).thenReturn(Optional.of(sampleItem));
         when(repository.markCompleteIfOpen(eq(1L), any(java.time.LocalDateTime.class))).thenReturn(1);
         when(repository.findByTaskDate(destination)).thenReturn(new ArrayList<>());
@@ -382,6 +385,7 @@ class TodoServiceTest {
         assertEquals(1L, clone.getPushedFromId());
         assertEquals(1L, clone.getChainRootId());
         assertEquals(1, clone.getPushCount());
+        assertEquals(30, clone.getEstimatedMinutes());
 
         // Only the unchecked checklist row moves to the clone.
         verify(subtaskService).create(2L, "Still open");
@@ -664,5 +668,65 @@ class TodoServiceTest {
         assertEquals("Updated", result.getStatus());
         assertNotNull(result.getWarning());
         verify(repository, never()).deleteById(2L);
+    }
+
+    @Test
+    void testUpdateTaskField_EstimatedMinutesSet() {
+        when(repository.findById(1L)).thenReturn(Optional.of(sampleItem));
+        when(repository.save(any(TodoItem.class))).thenReturn(sampleItem);
+
+        TodoOperationResult result = todoService.updateTaskField(1L, "estimatedMinutes", "45");
+
+        assertEquals("Updated", result.getStatus());
+        assertEquals(45, sampleItem.getEstimatedMinutes());
+        // Estimate edits show up on the activity timeline.
+        verify(taskEventService).record(1L, "EDITED", "Updated estimate");
+    }
+
+    @Test
+    void testUpdateTaskField_EstimatedMinutesClears() {
+        // null / blank / zero / negative all erase the explicit estimate.
+        for (String clearValue : new String[] { "null", "", "   ", "0", "-5" }) {
+            sampleItem.setEstimatedMinutes(45);
+            when(repository.findById(1L)).thenReturn(Optional.of(sampleItem));
+            when(repository.save(any(TodoItem.class))).thenReturn(sampleItem);
+
+            TodoOperationResult result = todoService.updateTaskField(1L, "estimatedMinutes", clearValue);
+
+            assertEquals("Updated", result.getStatus(), "clear value: '" + clearValue + "'");
+            assertNull(sampleItem.getEstimatedMinutes(), "clear value: '" + clearValue + "'");
+        }
+    }
+
+    @Test
+    void testUpdateTaskField_EstimatedMinutesInvalid() {
+        when(repository.findById(1L)).thenReturn(Optional.of(sampleItem));
+
+        TodoOperationResult result = todoService.updateTaskField(1L, "estimatedMinutes", "abc");
+
+        assertTrue(result.getStatus().contains("Error"));
+        assertEquals("Error: Invalid estimatedMinutes", result.getStatus());
+        verify(repository, never()).save(any(TodoItem.class));
+    }
+
+    @Test
+    void testPatchTaskSetsAndClearsEstimatedMinutes() {
+        when(repository.findById(1L)).thenReturn(Optional.of(sampleItem));
+        when(repository.save(any(TodoItem.class))).thenReturn(sampleItem);
+
+        java.util.Map<String, String> fields = new java.util.LinkedHashMap<>();
+        fields.put("taskName", "Estimate me");
+        fields.put("estimatedMinutes", "90");
+
+        TodoOperationResult setResult = todoService.patchTask(1L, fields);
+        assertEquals("Updated", setResult.getStatus());
+        assertEquals(90, sampleItem.getEstimatedMinutes());
+
+        java.util.Map<String, String> clearFields = new java.util.LinkedHashMap<>();
+        clearFields.put("estimatedMinutes", "null");
+
+        TodoOperationResult clearResult = todoService.patchTask(1L, clearFields);
+        assertEquals("Updated", clearResult.getStatus());
+        assertNull(sampleItem.getEstimatedMinutes());
     }
 }

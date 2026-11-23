@@ -30,7 +30,12 @@
     background-color: white;
     width: 35vw;
     min-width: 550px;
-    height: 35vh;
+    /* Options column (project, goal, priority, repeat, time, estimate, …) must
+       clear the absolutely-positioned bottom buttons — vh alone is too short
+       on low viewports, so keep a pixel floor. */
+    height: 42vh;
+    min-height: 420px;
+    max-height: 520px;
     border-radius: 10px;
     z-index: 1;
     box-shadow: rgba(0, 0, 0, 0.3) 0px 3px 8px;

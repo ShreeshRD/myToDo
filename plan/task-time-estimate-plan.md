@@ -79,7 +79,7 @@ Migration: SQLite + Hibernate `ddl-auto=update` adds the column. No Flyway. No b
 
 ## 3. Ordered steps (verify after each)
 
-### [ ] Step 1 — Backend: field + patch + inheritance
+### [x] Step 1 — Backend: field + patch + inheritance
 Files:
 - `backend-springboot/src/main/java/com/myapp/todo/TodoItem.java` — add `estimatedMinutes`
 - `backend-springboot/src/main/java/com/myapp/todo/TodoService.java`
@@ -91,7 +91,7 @@ Files:
 
 Verify: `cd backend-springboot && ./mvnw test`
 
-### [ ] Step 2 — Frontend: store estimate + popup/drawer editing
+### [x] Step 2 — Frontend: store estimate + popup/drawer editing
 Files:
 - `frontend-next/service.js` — `addTask` accepts optional `estimatedMinutes` (pass through to POST body if the create endpoint already takes a map; otherwise patch after create like `description` in MCP — prefer extending `addTask` + `TodoRestController.add` if it binds a body; if create is query-param only, patch after create)
 - `frontend-next/contexts/TaskContext.js` — `onPopupClose` (line ~132): accept `estimatedMinutes`, include in `updateTaskFields` on edit, and set on create when provided

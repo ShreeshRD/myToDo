@@ -194,4 +194,10 @@ public class TodoItem {
      * is a normal day-to-day task. Push moves this field to the clone.
      */
     private Integer roadmapOrder;
+
+    /**
+     * Explicit planned duration in minutes (null = no explicit estimate; the UI
+     * then falls back to {@link #timeTaken}). Never stores milliseconds.
+     */
+    private Integer estimatedMinutes;
 }

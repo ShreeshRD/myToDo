@@ -57,3 +57,37 @@ export const getRepeatDuration = (repeatTypeValue, repeatDuration, repeatCustom)
   if (repeatTypeValue === 'SPECIFIC_WEEKDAYS') return repeatCustom;
   return repeatDuration === '' ? 1 : parseInt(repeatDuration, 10);
 };
+
+/**
+ * Effective estimate for a task in minutes: the explicit estimate when set,
+ * otherwise tracked time (timeTaken is milliseconds on the wire).
+ * @param {Object} task - Task with optional estimatedMinutes / timeTaken
+ * @returns {number|null} Minutes, or null when the task is not estimated
+ */
+export const effectiveEstimateMinutes = (task) => {
+  if (!task) return null;
+  const explicit = Number(task.estimatedMinutes);
+  if (Number.isFinite(explicit) && explicit > 0) {
+    return explicit;
+  }
+  const ms = Number(task.timeTaken);
+  if (Number.isFinite(ms) && ms > 0) {
+    return Math.ceil(ms / 60000);
+  }
+  return null;
+};
+
+/**
+ * Formats minutes for compact display (e.g. "1h 20m", "45m", "1h").
+ * @param {number} n - Minutes
+ * @returns {string} Formatted duration
+ */
+export const formatMinutes = (n) => {
+  const total = Number(n);
+  if (!Number.isFinite(total) || total <= 0) return '0m';
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
+  if (hours > 0) return `${hours}h`;
+  return `${mins}m`;
+};

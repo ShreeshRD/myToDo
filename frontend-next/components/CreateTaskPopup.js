@@ -61,6 +61,8 @@ function CreateTaskPopup({ projects, theme, date, task }) {
   const [order, setOrder] = useState(0);
   const [goals, setGoals] = useState([]);
   const [selectedGoalId, setSelectedGoalId] = useState(null);
+  // String state so the field can be empty (= no explicit estimate).
+  const [estimatedMinutes, setEstimatedMinutes] = useState('');
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +98,8 @@ function CreateTaskPopup({ projects, theme, date, task }) {
       setOrder(task.dayOrder);
       setAssignedTime(task.assignedTime && task.assignedTime !== "null" ? dayjs(`${task.taskDate}T${task.assignedTime}`) : null);
       setSelectedGoalId(task.goalId ?? null);
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setEstimatedMinutes(task.estimatedMinutes > 0 ? String(task.estimatedMinutes) : '');
     }
   }, [task]);
 
@@ -116,8 +120,11 @@ function CreateTaskPopup({ projects, theme, date, task }) {
     const timeTaken = task?.timeTaken || 0;
     // Linking a goal marks the task long-term (backend enforces this too).
     const longTerm = selectedGoalId != null ? true : (task?.longTerm || false);
+    // Empty / non-positive input means "no explicit estimate" (clears on edit).
+    const estimateInt = parseInt(estimatedMinutes, 10);
+    const estimateToPass = Number.isInteger(estimateInt) && estimateInt > 0 ? estimateInt : null;
 
-    onPopupClose(taskID, taskName, formattedDate, projectToPass, priorityValue, repeatTypeValue, repeatDurationInt, order, timeToPass, inProgress, timeTaken, longTerm, selectedGoalId);
+    onPopupClose(taskID, taskName, formattedDate, projectToPass, priorityValue, repeatTypeValue, repeatDurationInt, order, timeToPass, inProgress, timeTaken, longTerm, selectedGoalId, estimateToPass);
     setTaskName('');
     setSelectedDate(dayjs());
   };
@@ -190,6 +197,12 @@ function CreateTaskPopup({ projects, theme, date, task }) {
     } else {
       setError('Please enter a number between 1 and 30');
     }
+  };
+
+  const handleEstimateChange = (event) => {
+    // Digits only; empty clears the explicit estimate (fallback may still apply).
+    const value = event.target.value.replace(/[^0-9]/g, '');
+    setEstimatedMinutes(value);
   };
 
   useEffect(() => {
@@ -279,6 +292,15 @@ function CreateTaskPopup({ projects, theme, date, task }) {
             <Dropdown placeholder={getRepeatIcon()} items={REPEAT_OPTIONS} handler={handleRepeatTypeSelect} />
           </div>
           <TimeComponent selectedTime={assignedTime} handler={handleTimeChange} theme={theme} />
+
+          <input
+            type="number"
+            className="no-background"
+            placeholder="Estimate (min)"
+            min={1}
+            value={estimatedMinutes}
+            onChange={handleEstimateChange}
+          />
 
           {repeatType !== "Repeat Type" && repeatType !== "Off" && repeatType !== "Specific Weekdays" && (
             <input

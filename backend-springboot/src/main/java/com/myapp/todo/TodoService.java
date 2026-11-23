@@ -46,7 +46,7 @@ public class TodoService {
     private GoalRepository goalRepository;
 
     private static final Set<String> TIMELINE_FIELDS = Set.of(
-            "taskName", "category", "taskDate", "priority", "repeatType", "repeatDuration", "description", "longTerm", "goalId", "roadmapOrder");
+            "taskName", "category", "taskDate", "priority", "repeatType", "repeatDuration", "description", "longTerm", "goalId", "roadmapOrder", "estimatedMinutes");
 
     public GroupedTodoItems getGroupedByDate() {
         Iterable<TodoItem> todoList = repository.findAll();
@@ -196,6 +196,7 @@ public class TodoService {
             clone.setRepeatType(original.getRepeatType());
             clone.setRepeatDuration(original.getRepeatDuration());
             clone.setGoalId(original.getGoalId());
+            clone.setEstimatedMinutes(original.getEstimatedMinutes());
             clone.setChainRootId(original.getChainRootId());
             clone.setPushedFromId(original.getId());
             clone.setPushCount(nextPushCount);
@@ -460,6 +461,8 @@ public class TodoService {
         next.setRepeatDuration(source.getRepeatDuration());
         // Recurrence is never a roadmap step — roadmapOrder stays with the step chain.
         next.setGoalId(source.getGoalId());
+        // timeTaken does not travel; only the explicit estimate does.
+        next.setEstimatedMinutes(source.getEstimatedMinutes());
         try {
             TodoItem saved = repository.save(next);
             taskEventService.record(saved.getId(), "CREATED",
@@ -596,6 +599,21 @@ public class TodoService {
                     }
                 }
                 break;
+            case "estimatedMinutes":
+                // Clearing is deliberately lenient: blank, "null", and <= 0 all
+                // erase the explicit estimate so the UI erase action is one write.
+                if (value.isBlank() || "null".equals(value)) {
+                    item.setEstimatedMinutes(null);
+                } else {
+                    int minutes;
+                    try {
+                        minutes = Integer.parseInt(value.trim());
+                    } catch (NumberFormatException e) {
+                        throw new IllegalArgumentException("Invalid estimatedMinutes");
+                    }
+                    item.setEstimatedMinutes(minutes > 0 ? minutes : null);
+                }
+                break;
             default:
                 logger.warn("Invalid field update attempted: {}", field);
                 throw new IllegalArgumentException("Invalid field");
@@ -666,6 +684,8 @@ public class TodoService {
                 return "goal";
             case "roadmapOrder":
                 return "roadmap position";
+            case "estimatedMinutes":
+                return "estimate";
             default:
                 return field;
         }
