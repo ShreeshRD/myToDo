@@ -8,6 +8,7 @@ import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from '@mui/icons-material/Delete';
 import CustomCheckbox from "./CustomCheckbox";
 import CustomContextMenu from "./CustomContextMenu";
+import DayCapacityBar from "./DayCapacityBar";
 import '../styles/todoitem.css';
 import { useTasks } from "../contexts/TaskContext";
 import { useStopwatch } from "../contexts/StopwatchContext";
@@ -99,6 +100,8 @@ function ToDoDay({ tasks, date, id }) {
     return (
         <div className="tasks">
             <div className="todo_items_title"><b suppressHydrationWarning>{title}</b></div>
+            {/* Overdue is not a dated day — it stays out of the 3h budget. */}
+            {id !== 100 && <DayCapacityBar tasks={tasks} />}
             <Droppable droppableId={`tasks__list${id}`}>
                 {(provided) => (
                     <div

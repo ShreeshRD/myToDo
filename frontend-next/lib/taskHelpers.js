@@ -1,3 +1,5 @@
+import { DAY_FREE_MINUTES } from './constants';
+
 /**
  * Formats a repeat type from backend format to display format
  * @param {string} repeatType - The repeat type in UPPER_SNAKE_CASE format
@@ -90,4 +92,43 @@ export const formatMinutes = (n) => {
   if (hours > 0 && mins > 0) return `${hours}h ${mins}m`;
   if (hours > 0) return `${hours}h`;
   return `${mins}m`;
+};
+
+/**
+ * Segment math for a day's capacity bar. Only tasks with an effective
+ * estimate contribute; everything else is ignored.
+ * @param {Array<Object>} tasks - Tasks for one day
+ * @returns {{
+ *   free: number, pending: number, done: number, total: number, scale: number,
+ *   pctFree: number, pctPending: number, pctDone: number
+ * }|null} Segment minutes + percent widths, or null when the day has no
+ *   estimated tasks (caller should hide the bar)
+ */
+export const dayCapacitySegments = (tasks) => {
+  let pending = 0;
+  let done = 0;
+  let counted = 0;
+  for (const t of tasks || []) {
+    const m = effectiveEstimateMinutes(t);
+    if (m == null) continue;
+    counted += 1;
+    if (t.complete) done += m;
+    else pending += m;
+  }
+  if (counted === 0) return null;
+  const total = pending + done;
+  // Overflow: scale grows past the free budget so green hits 0 while the
+  // pending/done segments keep their real minute proportions.
+  const scale = Math.max(DAY_FREE_MINUTES, total);
+  const free = Math.max(0, DAY_FREE_MINUTES - total);
+  return {
+    free,
+    pending,
+    done,
+    total,
+    scale,
+    pctFree: (free / scale) * 100,
+    pctPending: (pending / scale) * 100,
+    pctDone: (done / scale) * 100,
+  };
 };

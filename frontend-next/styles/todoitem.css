@@ -11,6 +11,11 @@
     box-sizing: border-box;
 }
 
+/* Capacity bar sits directly under the day title in each Upcoming column */
+.todo_items_title + .day-cap-bar {
+    margin: 0 8px 4px;
+}
+
 .todo_item_box {
     font-size: 14px;
     color: rgb(32, 32, 32);

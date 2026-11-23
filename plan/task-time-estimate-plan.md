@@ -104,7 +104,7 @@ Files:
 
 Verify: create/edit task with estimate; clear estimate; drawer shows fallback after Time me; `npm run test` if helpers are unit-tested.
 
-### [ ] Step 3 — Day capacity bar component + wire into Upcoming & Today
+### [x] Step 3 — Day capacity bar component + wire into Upcoming & Today
 Files:
 - New `frontend-next/components/DayCapacityBar.tsx`
   - Props: `tasks: Task[]`

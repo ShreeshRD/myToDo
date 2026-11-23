@@ -7,6 +7,7 @@ import { RiCheckboxBlankCircleLine, RiCheckboxCircleFill } from "react-icons/ri"
 import DeleteIcon from '@mui/icons-material/Delete';
 import CustomCheckbox from "./CustomCheckbox";
 import CustomContextMenu from "./CustomContextMenu";
+import DayCapacityBar from "./DayCapacityBar";
 import { useTasks } from "../contexts/TaskContext";
 import { useUI } from "../contexts/UIContext";
 import { useStopwatch } from "../contexts/StopwatchContext";
@@ -90,6 +91,20 @@ function TodayView() {
                 goal: g,
                 taskCount: byGoal.get(String(g.id)),
             }));
+    })();
+
+    // Every task scheduled today for the capacity bar: unassigned + all time
+    // slots, deduped by id. Overdue tasks are not included (see render site).
+    const todayBarTasks = (() => {
+        const seen = new Set();
+        const list = [];
+        [...todayTasks, ...Object.values(assignedTasks).flat()].forEach((task) => {
+            const key = String(task.id);
+            if (seen.has(key)) return;
+            seen.add(key);
+            list.push(task);
+        });
+        return list;
     })();
 
     // Inline row notice (open checklist items, kept deferred copy, …).
@@ -487,6 +502,10 @@ function TodayView() {
                     ))}
                 </div>
             )}
+            {/* Day budget header: every task scheduled today (unassigned +
+                time slots), deduped by id. Overdue is deliberately excluded —
+                it lives outside the 3h budget. */}
+            <DayCapacityBar tasks={todayBarTasks} />
             <div className="today-main">
                 <DragDropContext onDragEnd={onDragEnd}>
                     {/* Tasks Column */}

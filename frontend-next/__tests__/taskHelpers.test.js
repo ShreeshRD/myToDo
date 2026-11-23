@@ -1,8 +1,10 @@
 import {
     effectiveEstimateMinutes,
     formatMinutes,
+    dayCapacitySegments,
     getRepeatDuration,
 } from '../lib/taskHelpers';
+import { DAY_FREE_MINUTES } from '../lib/constants';
 
 describe('effectiveEstimateMinutes', () => {
     it('prefers the explicit estimate over tracked time', () => {
@@ -62,5 +64,77 @@ describe('getRepeatDuration (existing behaviour)', () => {
         expect(getRepeatDuration('SPECIFIC_WEEKDAYS', '', 84)).toBe(84);
         expect(getRepeatDuration('EVERY_X_DAYS', '5', 1)).toBe(5);
         expect(getRepeatDuration('EVERY_X_DAYS', '', 1)).toBe(1);
+    });
+});
+
+describe('dayCapacitySegments', () => {
+    it('returns null when the day has no estimated tasks', () => {
+        expect(dayCapacitySegments([])).toBeNull();
+        expect(dayCapacitySegments([{ name: 'a' }, { estimatedMinutes: 0 }])).toBeNull();
+        expect(dayCapacitySegments(null)).toBeNull();
+    });
+
+    it('splits free / pending / done within the 3h budget', () => {
+        const segments = dayCapacitySegments([
+            { id: 1, estimatedMinutes: 30, complete: false },
+            { id: 2, estimatedMinutes: 45, complete: false },
+            { id: 3, estimatedMinutes: 15, complete: true },
+        ]);
+        expect(segments.pending).toBe(75);
+        expect(segments.done).toBe(15);
+        expect(segments.total).toBe(90);
+        expect(segments.free).toBe(DAY_FREE_MINUTES - 90);
+        expect(segments.scale).toBe(DAY_FREE_MINUTES);
+        expect(segments.pctFree).toBeCloseTo((90 / 180) * 100);
+        expect(segments.pctPending).toBeCloseTo((75 / 180) * 100);
+        expect(segments.pctDone).toBeCloseTo((15 / 180) * 100);
+        expect(segments.pctFree + segments.pctPending + segments.pctDone).toBeCloseTo(100);
+    });
+
+    it('has zero pending width when everything is complete', () => {
+        const segments = dayCapacitySegments([
+            { estimatedMinutes: 60, complete: true },
+            { estimatedMinutes: 30, complete: true },
+        ]);
+        expect(segments.pending).toBe(0);
+        expect(segments.pctPending).toBe(0);
+        expect(segments.done).toBe(90);
+        expect(segments.free).toBe(90);
+        expect(segments.pctFree + segments.pctDone).toBeCloseTo(100);
+    });
+
+    it('drops green to zero when the day overflows the budget', () => {
+        const segments = dayCapacitySegments([
+            { estimatedMinutes: 200, complete: false },
+            { estimatedMinutes: 40, complete: true },
+        ]);
+        expect(segments.total).toBe(240);
+        expect(segments.free).toBe(0);
+        expect(segments.pctFree).toBe(0);
+        expect(segments.scale).toBe(240);
+        // Pending + done fill the whole bar at real-minute proportions.
+        expect(segments.pctPending + segments.pctDone).toBeCloseTo(100);
+        expect(segments.pctPending).toBeCloseTo((200 / 240) * 100);
+    });
+
+    it('ignores unestimated tasks in the mix', () => {
+        const segments = dayCapacitySegments([
+            { id: 1, estimatedMinutes: 30, complete: false },
+            { id: 2, name: 'no estimate' },
+            { id: 3, timeTaken: 0 },
+            { id: 4, estimatedMinutes: 0, complete: false }, // cleared explicit
+            { id: 5, estimatedMinutes: 20, complete: false },
+        ]);
+        expect(segments.pending).toBe(50);
+        expect(segments.total).toBe(50);
+    });
+
+    it('uses the timeTaken fallback for effective minutes', () => {
+        const segments = dayCapacitySegments([
+            { estimatedMinutes: null, timeTaken: 900000, complete: false }, // 15m
+            { estimatedMinutes: 60, timeTaken: 900000, complete: true }, // explicit wins
+        ]);
+        expect(segments.pending).toBe(15);
+        expect(segments.done).toBe(60);
     });
 });
