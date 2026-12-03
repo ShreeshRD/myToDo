@@ -7,6 +7,14 @@ FRONTEND_DIR="$SCRIPT_DIR/frontend-next"
 PROD_DIR="/home/arch/programs/personal_organization/todo-prod"
 BACKUP_DIR="$PROD_DIR/backups"
 SERVICE_NAME="todo-backend.service"
+DATABASE_DIR="/run/media/arch/HDD/My Docs"
+DATABASE_FILE="$DATABASE_DIR/todo.db"
+OLD_DATABASE="$PROD_DIR/todo.db"
+
+if [ ! -d "$DATABASE_DIR" ]; then
+    echo "Database directory not found: $DATABASE_DIR" >&2
+    exit 1
+fi
 
 # Always rebuild the frontend first: its postbuild step copies out/ into the
 # backend's src/main/resources/static, so Maven must package it afterwards.
@@ -32,6 +40,37 @@ fi
 # Ensure destination directories exist
 mkdir -p "$PROD_DIR" "$BACKUP_DIR"
 
+# Copy the old database once, while the service is stopped, so no writes are
+# lost between the SQLite backup and the restart. Never overwrite a database
+# already present at the new location.
+if [ ! -e "$DATABASE_FILE" ]; then
+    if [ ! -f "$OLD_DATABASE" ]; then
+        echo "No existing production database found at $OLD_DATABASE or $DATABASE_FILE." >&2
+        exit 1
+    fi
+    if systemctl --user is-active --quiet "$SERVICE_NAME"; then
+        systemctl --user stop "$SERVICE_NAME"
+        trap 'systemctl --user start "$SERVICE_NAME" || true' EXIT
+    fi
+    echo "Copying production database to $DATABASE_FILE..."
+    python3 - "$OLD_DATABASE" "$DATABASE_FILE" <<'PY'
+import os
+import sqlite3
+import sys
+import tempfile
+
+fd, temporary = tempfile.mkstemp(prefix=".todo-migration-", dir=os.path.dirname(sys.argv[2]))
+os.close(fd)
+try:
+    with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True) as source:
+        with sqlite3.connect(temporary) as destination:
+            source.backup(destination)
+    os.link(temporary, sys.argv[2])
+finally:
+    os.unlink(temporary)
+PY
+fi
+
 # Back up every existing prod jar (its name may differ after a version bump)
 # before the new one is moved in.
 shopt -s nullglob
@@ -54,6 +93,7 @@ mv "$JAR_FILE" "$PROD_DIR/"
 if systemctl --user cat "$SERVICE_NAME" >/dev/null 2>&1; then
     echo "Restarting $SERVICE_NAME..."
     systemctl --user restart "$SERVICE_NAME"
+    trap - EXIT
     sleep 2
     if systemctl --user is-active --quiet "$SERVICE_NAME"; then
         echo "$SERVICE_NAME is running."

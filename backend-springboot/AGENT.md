@@ -13,7 +13,7 @@ All files under `backend-springboot/`.
 - Java 21 required
 - Package root: `com.myapp.todo`
 - Controller → Service → Repository pattern
-- JPA entities map to the SQLite database configured in `application.properties` (`todo-dev.db` for dev, `todo.db` for prod)
+- JPA entities map to SQLite (`todo-dev.db` for dev; `/run/media/arch/HDD/My Docs/todo.db` on Linux or `D:/My Docs/todo.db` on Windows for prod). Override `todo.prod.database` when needed.
 - REST endpoints serve the frontend via JSON
 - Cross-origin requests from frontend are configured in `WebConfig`
 - Query endpoints: `/todo/query`, `/todo/count`, `/todo/item/{id}`, `/todo/projects`

@@ -87,7 +87,9 @@ Frontend always runs on 3001. Backend dev runs on 8000, prod runs on 5555.
 
 ### Deploy
 
-`./update-prod.sh` is the only prod deploy path. It rebuilds the Next.js static export (its postbuild copies `out/` into `backend-springboot/src/main/resources/static`), rebuilds the backend jar, backs up the current prod jar into `todo-prod/backups`, installs the new jar, and restarts the `todo-backend.service` user unit.
+Use `./update-prod.sh` on Linux or `update-prod.cmd` / `./update-prod.ps1` on Windows to deploy prod. Both rebuild the Next.js static export and backend jar, back up existing jars in the sibling `todo-prod/backups` directory, and install the new jar. Linux restarts the `todo-backend.service` user unit; Windows manages a background Java process using `todo-prod/todo-backend.pid` and writes logs to `todo-prod`. Windows requires npm and Java 21 on PATH (or JAVA_HOME); Python 3 is needed only to migrate an old database.
+
+The prod database is `/run/media/arch/HDD/My Docs/todo.db` on Linux and `D:/My Docs/todo.db` on Windows. Deploy copies the old `todo-prod/todo.db` to the new location if needed, using Python's SQLite backup after stopping the managed backend; it never overwrites an existing destination database. The destination directory and an existing production database must exist.
 
 ### Dev servers
 

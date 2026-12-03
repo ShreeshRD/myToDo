@@ -6,8 +6,8 @@
 .DESCRIPTION
     Windows alternative to ./dev.sh. The backend always runs the dev profile:
     port 8000 and the dev database (backend-springboot/todo-dev.db). The prod
-    port 5555 and the personal prod database (todo-prod/todo.db) are only
-    produced/used by update-prod.sh — dev must never touch them.
+    port 5555 and the personal prod database are only
+    produced/used by the production deployment scripts — dev must never touch them.
 
     Press Ctrl+C to stop everything. If either server exits, the other is
     stopped too, so you never run with a missing piece.
