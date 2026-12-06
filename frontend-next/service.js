@@ -2,6 +2,12 @@ import axios from "axios";
 
 const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
 
+export const initializeProjectList = async (names) =>
+	(await axios.post(`${API_URL}/project-list/initialize`, names)).data;
+
+export const saveProjectList = async (names) =>
+	(await axios.put(`${API_URL}/project-list`, names)).data;
+
 /**
  * Fetches all tasks from the backend
  * @param {string} more - Additional query parameters

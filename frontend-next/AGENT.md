@@ -14,6 +14,7 @@ All files under `frontend-next/`.
 - TypeScript for new files; JavaScript for existing
 - Context-based state management (`TaskContext`, `UIContext`, `StopwatchContext`)
 - Direct sync with Spring Boot backend via REST API (configured in `lib/constants.js`)
+- Sidebar project names and order are stored in the database. The first client initializes a missing list from its legacy `todo-projects` browser storage (or defaults); subsequent clients load the database list.
 - Task rows open `TaskDetailDrawer` (notes, checklist, metadata, activity); checklist counts live in `TaskContext` (`subtaskCounts`) and refresh after checklist mutations
 - Recurrence is server-side: completing a task returns `nextTask` from the backend and the hook inserts it into local state (no client-side repeat math)
 - Pushing a task ("not in my hands") is available from the row checkbox (right-click), the row context menu (`Push…`), and the detail drawer. `PushTaskPopup` requires a reason, defaults the destination to the task date `+1` day, offers `+1d / +3d / +1w` chips relative to the task date, and submits with `Ctrl/Cmd+Enter` (guarded against double-submit while saving); rows show a `Pushed N×` badge and an inline warning when un-completing keeps an active deferred copy

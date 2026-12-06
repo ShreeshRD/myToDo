@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import CalendarView from "./CalendarView";
@@ -16,12 +16,15 @@ import Scratchpad from "./Scratchpad/index";
 import { useUI } from "../contexts/UIContext";
 import { useTasks } from "../contexts/TaskContext";
 import dayjs from "dayjs";
+import { initializeProjectList, saveProjectList } from "../service";
 
 const DEFAULT_PROJECTS = ["Home", "Office", "Personal"];
 const STORAGE_KEY = "todo-projects";
 
 function MainView() {
-	const [projects, setProjects] = useState(DEFAULT_PROJECTS);
+	const [projects, setProjects] = useState([]);
+	const projectsRef = useRef(null);
+	const projectQueue = useRef(Promise.resolve());
 	const { showSidebar, setShowSidebar, theme, setTheme, viewPage, setViewPage } = useUI();
 	const {
 		startDate,
@@ -37,26 +40,34 @@ function MainView() {
 		clearCategoryForTasks
 	} = useTasks();
 
-	// Load projects from localStorage on mount
 	useEffect(() => {
-		const stored = localStorage.getItem(STORAGE_KEY);
-		if (stored) {
-			try {
-				const parsed = JSON.parse(stored);
-				if (Array.isArray(parsed) && parsed.length > 0) {
-					// eslint-disable-next-line react-hooks/set-state-in-effect
-					setProjects(parsed);
-				}
-			} catch (e) {
-				console.error("Failed to parse stored projects:", e);
-			}
-		}
+		let active = true;
+		let initial = DEFAULT_PROJECTS;
+		try {
+			const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+			if (Array.isArray(stored) && stored.every(name => typeof name === 'string' && name.trim() === name && name.length > 0) && new Set(stored).size === stored.length) initial = stored;
+		} catch (e) { console.error("Failed to parse stored projects:", e); }
+		initializeProjectList(initial).then(names => {
+			if (active) { projectsRef.current = names; setProjects(names); }
+		}).catch(error => {
+			console.error("Failed to load projects:", error);
+			if (active) alert("Could not load projects. Please check the connection and reload.");
+		});
+		return () => { active = false; };
 	}, []);
 
-	// Save projects to localStorage when they change
-	useEffect(() => {
-		localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
-	}, [projects]);
+	const changeProjects = (change) => {
+		projectQueue.current = projectQueue.current.then(async () => {
+			if (!projectsRef.current) throw new Error("Projects have not loaded");
+			const updated = await saveProjectList(change(projectsRef.current));
+			projectsRef.current = updated;
+			setProjects(updated);
+		}).catch(error => {
+			console.error("Failed to save projects:", error);
+			alert("Could not save projects. Please check the connection and try again.");
+		});
+		return projectQueue.current;
+	};
 
 	// Reset startDate to today when switching to Upcoming view
 	useEffect(() => {
@@ -68,20 +79,21 @@ function MainView() {
 
 	const addProject = (projectName) => {
 		const trimmed = projectName.trim();
-		if (trimmed && !projects.includes(trimmed)) {
-			setProjects(prev => [...prev, trimmed]);
+		if (trimmed) {
+			changeProjects(prev => prev.includes(trimmed) ? prev : [...prev, trimmed]);
 		}
 	};
 
 	const removeProject = (projectName) => {
-		setProjects(prev => prev.filter(p => p !== projectName));
+		return changeProjects(prev => prev.filter(p => p !== projectName));
 	};
 
 	const reorderProjects = (newOrder) => {
-		setProjects(newOrder);
+		changeProjects(() => newOrder);
 	};
 
 	const deleteProjectWithTasks = async (projectName, deleteIncomplete) => {
+		if (!projectsRef.current) return;
 		if (deleteIncomplete) {
 			// Delete incomplete tasks with this category
 			await deleteTasksByCategory(projectName);
