@@ -176,6 +176,10 @@ public class GoalService {
             task.setRoadmapOrder(null);
             taskRepository.save(task);
         }
+        for (TodoItem task : taskRepository.findBySkillId(id)) {
+            task.setSkillId(null);
+            taskRepository.save(task);
+        }
         skillOccurrenceRepository.deleteByGoalId(id);
         repository.deleteById(id);
         logger.info("Deleted goal {}", id);

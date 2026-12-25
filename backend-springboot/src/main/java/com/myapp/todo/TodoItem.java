@@ -188,6 +188,9 @@ public class TodoItem {
      */
     private Long goalId;
 
+    private Long skillId;
+    private Long practiceOccurrenceId;
+
     /**
      * Position within a goal's roadmap (null = not a step). A step with a null
      * {@link #taskDate} is backlog and never appears in day lists; a dated step

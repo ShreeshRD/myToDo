@@ -42,9 +42,10 @@ public class TodoRestController {
             @RequestParam(required = false) Integer repeatDuration,
             @RequestParam(required = false) Integer priority,
             @RequestParam(required = false) Boolean longTerm,
-            @RequestParam(required = false) Long goalId) {
+            @RequestParam(required = false) Long goalId,
+            @RequestParam(required = false) Long skillId) {
 
-        return todoService.addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId);
+        return todoService.addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId, skillId);
     }
 
     @PostMapping("/update")

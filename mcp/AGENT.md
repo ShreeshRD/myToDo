@@ -23,7 +23,7 @@ All files under `mcp/`.
 - Goals/skills: `list_goals`, `create_goal`, `update_goal`, `delete_goal` (exact title required), `complete_goal` (`reopen=true` to reverse).
 - Roadmap: `add_roadmap_step` (omit `date` for backlog), `reorder_roadmap` (full ordered id list). Step rename/date/complete/delete use `update_task` / `complete_task` / `delete_task`.
 - Subtasks: `list_subtasks`, `add_subtask`, `update_subtask`, `delete_subtask` — checklist rows only, never day-list tasks.
-- Skills: `log_skill_occurrence` (duration_minutes > 0 and rating 1–5 required), `list_skill_occurrences`, `update_skill_occurrence`, `delete_skill_occurrence`. Skills are `kind=SKILL` goals; never link them to tasks.
+- Skills: `log_skill_occurrence` (duration_minutes > 0 and rating 1–5 required), `list_skill_occurrences`, `update_skill_occurrence`, `delete_skill_occurrence`. The task tools' `goal_id` accepts `kind=GOAL` records.
 - Never trust the `/todo/delete/{id}` boolean; verify by re-fetching.
 
 ## Work Guidance

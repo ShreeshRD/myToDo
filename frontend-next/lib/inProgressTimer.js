@@ -31,6 +31,8 @@ export const startInProgressSession = (taskId) => {
 };
 
 // Closes the session and returns the elapsed ms, or null if none was open.
+export const hasInProgressSession = (id) => readAll()[String(id)] !== undefined;
+
 export const endInProgressSession = (taskId) => {
     const all = readAll();
     const key = String(taskId);

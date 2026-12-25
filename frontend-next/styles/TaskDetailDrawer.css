@@ -1,25 +1,5 @@
 /* Task detail right-side drawer */
 
-/* Blur strip under the glass panel: portals to body so backdrop-filter
-   samples page content (not an isolated stacking context inside .app). */
-.task-drawer-veil {
-    position: fixed;
-    top: 0;
-    right: 0;
-    width: min(380px, 92vw);
-    height: 100vh;
-    z-index: 949;
-    pointer-events: none;
-    display: none;
-}
-
-.task-drawer-veil.glass {
-    display: block;
-    background-color: rgba(22, 32, 72, 0.35);
-    backdrop-filter: blur(24px) saturate(1.15);
-    -webkit-backdrop-filter: blur(24px) saturate(1.15);
-}
-
 .task-detail-drawer {
     position: fixed;
     top: 0;
@@ -42,13 +22,19 @@
     color: #eeeeee;
 }
 
-/* Semi-transparent navy over the veil: content under the panel is already
-   blurred by .task-drawer-veil.glass; this tints it without going opaque. */
 .task-detail-drawer.glass {
-    background-color: rgba(22, 32, 72, 0.72);
+    background-color: #162048;
     border-left: 1px solid rgba(255, 255, 255, 0.16);
     box-shadow: -4px 0 24px rgba(0, 0, 0, 0.3);
     color: #e8ecff;
+}
+
+@supports ((backdrop-filter: blur(32px)) or (-webkit-backdrop-filter: blur(32px))) {
+    .task-detail-drawer.glass {
+        background-color: rgba(22, 32, 72, 0.38);
+        -webkit-backdrop-filter: blur(32px);
+        backdrop-filter: blur(32px);
+    }
 }
 
 .drawer-header {

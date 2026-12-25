@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 
-const Dropdown = ({ placeholder, items, handler }) => {
+const Dropdown = ({ placeholder, items, handler, label, disabled }) => {
     const [isOpen, setIsOpen] = useState(false);
     const dropdownRef = useRef(null);
 
@@ -21,8 +21,8 @@ const Dropdown = ({ placeholder, items, handler }) => {
         };
     }, []);
 
-    const handleItemClick = (e) => {
-        handler(e);
+    const handleItemClick = (e, index) => {
+        handler(e, index);
         setIsOpen(false);
     };
 
@@ -31,6 +31,9 @@ const Dropdown = ({ placeholder, items, handler }) => {
             <button 
                 className="btn btn-secondary dropdown-toggle" 
                 type="button" 
+                disabled={disabled}
+                aria-label={label}
+                aria-expanded={isOpen}
                 onClick={toggleDropdown}
             >
                 {placeholder}
@@ -38,7 +41,7 @@ const Dropdown = ({ placeholder, items, handler }) => {
             {isOpen && (
                 <ul className="dropdown-menu show">
                     {items.map((item, index) => (
-                        <li key={index} onClick={handleItemClick} className="dropdown-item">
+                        <li key={index} onClick={(event) => handleItemClick(event, index)} className="dropdown-item">
                             {item}
                         </li>
                     ))}

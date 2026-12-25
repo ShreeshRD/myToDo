@@ -427,68 +427,64 @@ function TaskDetailDrawer() {
     // Portal to body so the drawer (and its backdrop blur) sit outside
     // .app-container — nested stacking contexts can break backdrop-filter.
     return createPortal(
-        <>
-            {/* Blur veil: only under the panel, so calendar text behind goes soft */}
-            <div className={`task-drawer-veil ${theme}`} aria-hidden="true" />
-            <aside
-                ref={drawerRef}
-                className={`task-detail-drawer ${theme}`}
-                aria-label="Task details"
-            >
-                <div className="drawer-header">
-                    <h2 className={task.complete ? 'strikethrough' : ''}>{task.name}</h2>
-                    <button className="drawer-close" onClick={closeDetail} aria-label="Close details">×</button>
-                </div>
+        <aside
+            ref={drawerRef}
+            className={`task-detail-drawer ${theme}`}
+            aria-label="Task details"
+        >
+            <div className="drawer-header">
+                <h2 className={task.complete ? 'strikethrough' : ''}>{task.name}</h2>
+                <button className="drawer-close" onClick={closeDetail} aria-label="Close details">×</button>
+            </div>
 
-                <div className="drawer-actions">
+            <div className="drawer-actions">
+                <button
+                    type="button"
+                    className="drawer-edit"
+                    onClick={() => callPopup(task.taskDate, task)}
+                >
+                    Edit…
+                </button>
+                {!task.complete && (
                     <button
                         type="button"
-                        className="drawer-edit"
-                        onClick={() => callPopup(task.taskDate, task)}
+                        className="drawer-push"
+                        onClick={() => openPush(task)}
                     >
-                        Edit…
+                        Push to another day…
                     </button>
-                    {!task.complete && (
-                        <button
-                            type="button"
-                            className="drawer-push"
-                            onClick={() => openPush(task)}
-                        >
-                            Push to another day…
-                        </button>
-                    )}
-                </div>
+                )}
+            </div>
 
-                <div className="drawer-body">
-                    <section className="drawer-section">
-                        <h3>Notes</h3>
-                        <DescriptionEditor key={task.id} task={task} updateTask={updateTask} />
-                    </section>
+            <div className="drawer-body">
+                <section className="drawer-section">
+                    <h3>Notes</h3>
+                    <DescriptionEditor key={task.id} task={task} updateTask={updateTask} />
+                </section>
 
-                    <section className="drawer-section">
-                        <h3>Checklist</h3>
-                        <TaskChecklist task={task} refreshSubtaskCounts={refreshSubtaskCounts} />
-                    </section>
+                <section className="drawer-section">
+                    <h3>Checklist</h3>
+                    <TaskChecklist task={task} refreshSubtaskCounts={refreshSubtaskCounts} />
+                </section>
 
-                    <section className="drawer-section">
-                        <h3>Details</h3>
-                        <dl className="drawer-meta">
-                            {metaRows.map(({ label, value }) => (
-                                <div key={label} className="drawer-meta-row">
-                                    <dt>{label}</dt>
-                                    <dd>{value}</dd>
-                                </div>
-                            ))}
-                        </dl>
-                    </section>
+                <section className="drawer-section">
+                    <h3>Details</h3>
+                    <dl className="drawer-meta">
+                        {metaRows.map(({ label, value }) => (
+                            <div key={label} className="drawer-meta-row">
+                                <dt>{label}</dt>
+                                <dd>{value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                </section>
 
-                    <section className="drawer-section">
-                        <h3>Activity</h3>
-                        <TaskEventTimeline task={task} />
-                    </section>
-                </div>
-            </aside>
-        </>,
+                <section className="drawer-section">
+                    <h3>Activity</h3>
+                    <TaskEventTimeline task={task} />
+                </section>
+            </div>
+        </aside>,
         document.body
     );
 }

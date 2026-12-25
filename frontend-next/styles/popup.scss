@@ -34,7 +34,7 @@
        clear the absolutely-positioned bottom buttons — vh alone is too short
        on low viewports, so keep a pixel floor. */
     height: 42vh;
-    min-height: 420px;
+    min-height: 460px;
     max-height: 520px;
     border-radius: 10px;
     z-index: 1;
@@ -178,6 +178,8 @@
     .no-background {
         width: 176px;
     }
+
+
 
     .weekday-picker {
         display: flex;
@@ -395,4 +397,33 @@
             background-color: #f8f9fa;
         }
     }
+}
+
+.practice-completion.confirm-card {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(380px, calc(100vw - 32px));
+    padding: 24px;
+    font: inherit;
+    &::backdrop { background: rgba(10, 16, 40, .48); backdrop-filter: blur(6px); }
+    form { display: grid; gap: 14px; }
+    h3, p { margin: 0; }
+    label, legend { font-size: .875rem; }
+    input[type=number] {
+        box-sizing: border-box; display: block; width: 100%; margin-top: 6px;
+        padding: 9px 12px; color: inherit; font: inherit; border-radius: 8px;
+        border: 1px solid currentColor; background: transparent;
+    }
+    fieldset { border: 0; padding: 0; margin: 0; }
+    .practice-ratings { display: flex; gap: 6px; margin-top: 6px; }
+    .practice-ratings label { position: relative; flex: 1; cursor: pointer; }
+    .practice-ratings input { position: absolute; opacity: 0; }
+    .practice-ratings span {
+        display: block; padding: 7px; text-align: center; border-radius: 8px;
+        border: 1px solid currentColor;
+    }
+    input:checked + span { background: #465cb8; color: white; }
+    input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 1px; }
+    .confirm-actions { margin-top: 4px; }
 }

@@ -151,10 +151,11 @@ export const pushTask = async (id, reason, date) => {
  * @param {number|null} goalId - Linked goal id
  * @param {number|null} estimatedMinutes - Explicit estimate in minutes (set via a
  *   follow-up patch because /todo/add is query-param only)
+ * @param {number|null} skillId - Linked skill id
  * @returns {Promise<Object>} Created task item
  * @throws {Error} If the creation fails
  */
-export const addTask = async (task, tdate, category = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, longTerm = false, goalId = null, estimatedMinutes = null) => {
+export const addTask = async (task, tdate, category = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, longTerm = false, goalId = null, estimatedMinutes = null, skillId = null) => {
 	return globalMutationQueue.enqueue(async () => {
 		try {
 			const params = {
@@ -168,6 +169,9 @@ export const addTask = async (task, tdate, category = "None", priority = 0, repe
 			};
 			if (goalId != null) {
 				params.goalId = goalId;
+			}
+			if (skillId != null) {
+				params.skillId = skillId;
 			}
 			const response = await axios.post(`${API_URL}/add`, null, { params });
 			let item = response.data.item;

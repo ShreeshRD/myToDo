@@ -61,6 +61,8 @@ function CreateTaskPopup({ projects, theme, date, task }) {
   const [order, setOrder] = useState(0);
   const [goals, setGoals] = useState([]);
   const [selectedGoalId, setSelectedGoalId] = useState(null);
+  const [selectedSkillId, setSelectedSkillId] = useState(null);
+  const [skillOptionsStatus, setSkillOptionsStatus] = useState('loading');
   // String state so the field can be empty (= no explicit estimate).
   const [estimatedMinutes, setEstimatedMinutes] = useState('');
 
@@ -70,12 +72,14 @@ function CreateTaskPopup({ projects, theme, date, task }) {
       getGoals()
         .then((rows) => {
           if (!cancelled) {
-            // Skills are never task targets — only goals may be linked.
-            setGoals((Array.isArray(rows) ? rows : [])
-              .filter((g) => g.status === 'ACTIVE' && g.kind !== 'SKILL'));
+            setGoals(Array.isArray(rows) ? rows : []);
+            setSkillOptionsStatus('ready');
           }
         })
-        .catch((err) => console.error('getGoals failed:', err));
+        .catch((err) => {
+          if (!cancelled) setSkillOptionsStatus('error');
+          console.error('getGoals failed:', err);
+        });
     }, 0);
     return () => {
       cancelled = true;
@@ -98,14 +102,18 @@ function CreateTaskPopup({ projects, theme, date, task }) {
       setOrder(task.dayOrder);
       setAssignedTime(task.assignedTime && task.assignedTime !== "null" ? dayjs(`${task.taskDate}T${task.assignedTime}`) : null);
       setSelectedGoalId(task.goalId ?? null);
+      setSelectedSkillId(task.skillId ?? null);
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setEstimatedMinutes(task.estimatedMinutes > 0 ? String(task.estimatedMinutes) : '');
     }
   }, [task]);
 
+  const activeGoals = goals.filter((g) => g.status === 'ACTIVE' && g.kind !== 'SKILL');
+  const skills = goals.filter((g) => g.kind === 'SKILL');
+
   const goalTitleFor = (id) => {
     if (id == null) return NO_GOAL;
-    const match = goals.find((g) => g.id === id || String(g.id) === String(id));
+    const match = activeGoals.find((g) => String(g.id) === String(id));
     return match ? match.title : NO_GOAL;
   };
 
@@ -124,7 +132,7 @@ function CreateTaskPopup({ projects, theme, date, task }) {
     const estimateInt = parseInt(estimatedMinutes, 10);
     const estimateToPass = Number.isInteger(estimateInt) && estimateInt > 0 ? estimateInt : null;
 
-    onPopupClose(taskID, taskName, formattedDate, projectToPass, priorityValue, repeatTypeValue, repeatDurationInt, order, timeToPass, inProgress, timeTaken, longTerm, selectedGoalId, estimateToPass);
+    onPopupClose(taskID, taskName, formattedDate, projectToPass, priorityValue, repeatTypeValue, repeatDurationInt, order, timeToPass, inProgress, timeTaken, longTerm, selectedGoalId, estimateToPass, selectedSkillId);
     setTaskName('');
     setSelectedDate(dayjs());
   };
@@ -173,7 +181,7 @@ function CreateTaskPopup({ projects, theme, date, task }) {
       setSelectedGoalId(null);
       return;
     }
-    const match = goals.find((g) => g.title === selectedValue);
+    const match = activeGoals.find((g) => g.title === selectedValue);
     setSelectedGoalId(match ? match.id : null);
   };
 
@@ -284,8 +292,16 @@ function CreateTaskPopup({ projects, theme, date, task }) {
           <Dropdown placeholder={selectedProject} items={['None', ...projects]} handler={handleProjectSelect} />
           <Dropdown
             placeholder={goalTitleFor(selectedGoalId)}
-            items={[NO_GOAL, ...goals.map((g) => g.title)]}
+            items={[NO_GOAL, ...activeGoals.map((g) => g.title)]}
             handler={handleGoalSelect}
+          />
+          <Dropdown
+            label="Skill"
+            disabled={skillOptionsStatus !== 'ready'}
+            placeholder={skills.find((skill) => skill.id === selectedSkillId)?.title ??
+              (skillOptionsStatus === 'loading' ? 'Loading skills…' : skillOptionsStatus === 'error' ? 'Could not load skills' : 'No skill')}
+            items={['No skill', ...skills.map((skill) => skill.title + (skill.status === 'COMPLETED' ? ' (completed)' : ''))]}
+            handler={(_, index) => setSelectedSkillId(index === 0 ? null : skills[index - 1].id)}
           />
           <div className="split-dropdowns">
             <Dropdown placeholder={getPriorityIcon()} items={PRIORITIES} handler={handlePrioritySelect} />

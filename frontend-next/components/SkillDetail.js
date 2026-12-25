@@ -37,7 +37,7 @@ function OccurrenceRow({ occurrence, onSave, onDelete, disabled }) {
 		if (!dirty || saving || disabled) return;
 		setSaving(true);
 		try {
-			await onSave(occurrence.id, { date, durationMinutes: duration, rating });
+			await onSave(occurrence.id, { date, durationMinutes: duration, ...(rating && { rating }) });
 		} finally {
 			setSaving(false);
 		}
@@ -122,7 +122,8 @@ function SkillDetail({ skillId, onBack, onChanged }) {
 			setOccurrences(Array.isArray(rows) ? rows : []);
 			const serverTitle = s.title ?? '';
 			// Replace only a clean draft; keep actual unsaved edits.
-			setTitleDraft((prev) => (prev === syncedTitleRef.current ? serverTitle : prev));
+			const previousTitle = syncedTitleRef.current;
+			setTitleDraft((prev) => (prev === previousTitle ? serverTitle : prev));
 			syncedTitleRef.current = serverTitle;
 			setError('');
 		} catch (err) {

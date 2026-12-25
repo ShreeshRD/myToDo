@@ -17,6 +17,8 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
 
     List<TodoItem> findByGoalId(Long goalId);
 
+    List<TodoItem> findBySkillId(Long skillId);
+
     long countByGoalIdAndCompleteTrue(Long goalId);
 
     /**

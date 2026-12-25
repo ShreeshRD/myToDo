@@ -45,8 +45,52 @@ public class TodoService {
     @Autowired
     private GoalRepository goalRepository;
 
+    @Autowired
+    private SkillOccurrenceRepository skillOccurrences;
+
+    @Autowired
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
+    private TodoItem saveTaskUpdate(TodoItem task, boolean wasComplete, Map<String, String> fields) {
+        if (wasComplete || !task.isComplete() || task.getSkillId() == null) {
+            return repository.save(task);
+        }
+        // Prevent the request persistence context from flushing the edited task before the conditional update.
+        if (entityManager.contains(task)) entityManager.detach(task);
+        Integer minutes = task.getEstimatedMinutes();
+        Integer rating = null;
+        if (task.getTimeTaken() != null && task.getTimeTaken() > 0) {
+            minutes = Math.toIntExact(Math.max(1, Math.round(task.getTimeTaken() / 60000.0)));
+        }
+        if (fields.containsKey("practiceMinutes")) {
+            minutes = Integer.valueOf(fields.get("practiceMinutes"));
+            rating = Integer.valueOf(fields.get("practiceRating"));
+            if (rating < 1 || rating > 5) throw new IllegalArgumentException("Rating must be 1-5");
+        }
+        if (minutes == null || minutes < 1) throw new IllegalArgumentException("Enter practice duration and rating");
+        SkillOccurrence occurrence = new SkillOccurrence(task.getSkillId(), task.getCompletedAt().toLocalDate(), minutes, rating);
+        // Resolve the prior entry before the SQLite write transaction allocates a new ID.
+        if (task.getPracticeOccurrenceId() != null && skillOccurrences.existsById(task.getPracticeOccurrenceId())) {
+            occurrence.setId(task.getPracticeOccurrenceId());
+        }
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return transaction.execute(status -> {
+            // Allocate the occurrence ID before acquiring SQLite's task write lock.
+            task.setPracticeOccurrenceId(skillOccurrences.save(occurrence).getId());
+            if (repository.markCompleteIfOpen(task.getId(), task.getCompletedAt()) != 1) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Task was already completed");
+            }
+            task.setInProgress(false);
+            return repository.save(task);
+        });
+    }
+
     private static final Set<String> TIMELINE_FIELDS = Set.of(
-            "taskName", "category", "taskDate", "priority", "repeatType", "repeatDuration", "description", "longTerm", "goalId", "roadmapOrder", "estimatedMinutes");
+            "taskName", "category", "taskDate", "priority", "repeatType", "repeatDuration", "description", "longTerm", "goalId", "skillId", "roadmapOrder", "estimatedMinutes");
 
     public GroupedTodoItems getGroupedByDate() {
         Iterable<TodoItem> todoList = repository.findAll();
@@ -81,6 +125,12 @@ public class TodoService {
     public TodoOperationResult addTask(String category, String name, LocalDate taskDate,
             TodoItem.RepeatPattern repeatType, Integer repeatDuration, Integer priority, Boolean longTerm,
             Long goalId) {
+        return addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId, null);
+    }
+
+    public TodoOperationResult addTask(String category, String name, LocalDate taskDate,
+            TodoItem.RepeatPattern repeatType, Integer repeatDuration, Integer priority, Boolean longTerm,
+            Long goalId, Long skillId) {
         // Calculate next order for the task date
         List<TodoItem> existingTasks = repository.findByTaskDate(taskDate);
         int nextOrder = existingTasks.size() + 1;
@@ -97,6 +147,14 @@ public class TodoService {
             // Linking a task to a goal marks it as growth work.
             item.setLongTerm(true);
         }
+        if (skillId != null) {
+            try {
+                requireSkill(skillId);
+            } catch (IllegalArgumentException e) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
+            }
+            item.setSkillId(skillId);
+        }
 
         TodoItem saved = repository.save(item);
         // Timeline is best-effort: a failed CREATED row must not report the
@@ -111,7 +169,7 @@ public class TodoService {
     }
 
     /**
-     * Tasks may link only to {@code kind=GOAL} records; skills never link to tasks.
+     * The goal field accepts only {@code kind=GOAL} records.
      * Throws {@link IllegalArgumentException} so field-update paths can return
      * a normal error result; callers that surface HTTP errors convert as needed.
      */
@@ -119,7 +177,15 @@ public class TodoService {
         Goal goal = goalRepository.findById(goalId)
                 .orElseThrow(() -> new IllegalArgumentException("Goal not found"));
         if (goal.getKind() != Goal.Kind.GOAL) {
-            throw new IllegalArgumentException("Skills cannot be linked to tasks");
+            throw new IllegalArgumentException("Use skillId to link a skill");
+        }
+    }
+
+    private void requireSkill(Long skillId) {
+        Goal skill = goalRepository.findById(skillId)
+                .orElseThrow(() -> new IllegalArgumentException("Skill not found"));
+        if (skill.getKind() != Goal.Kind.SKILL) {
+            throw new IllegalArgumentException("skillId must refer to a skill");
         }
     }
 
@@ -196,6 +262,7 @@ public class TodoService {
             clone.setRepeatType(original.getRepeatType());
             clone.setRepeatDuration(original.getRepeatDuration());
             clone.setGoalId(original.getGoalId());
+            clone.setSkillId(original.getSkillId());
             clone.setEstimatedMinutes(original.getEstimatedMinutes());
             clone.setChainRootId(original.getChainRootId());
             clone.setPushedFromId(original.getId());
@@ -314,7 +381,7 @@ public class TodoService {
             boolean wasComplete = item.isComplete();
             java.time.LocalDateTime previousCompletedAt = item.getCompletedAt();
             applyField(item, field, value);
-            TodoItem savedItem = repository.save(item);
+            TodoItem savedItem = saveTaskUpdate(item, wasComplete, Map.of());
             recordFieldEvent(id, field, savedItem);
             String warning = null;
             if ("complete".equals(field) && wasComplete && !savedItem.isComplete()) {
@@ -382,6 +449,7 @@ public class TodoService {
             boolean completeChanged = false;
             if (fields != null) {
                 for (Map.Entry<String, String> entry : fields.entrySet()) {
+                    if ("practiceMinutes".equals(entry.getKey()) || "practiceRating".equals(entry.getKey())) continue;
                     applyField(item, entry.getKey(), entry.getValue());
                     if ("complete".equals(entry.getKey())) {
                         completeChanged = true;
@@ -394,7 +462,7 @@ public class TodoService {
             if (item.getGoalId() != null) {
                 item.setLongTerm(true);
             }
-            TodoItem savedItem = repository.save(item);
+            TodoItem savedItem = saveTaskUpdate(item, wasComplete, fields == null ? Map.of() : fields);
             // Timeline writes are best-effort so a failed event row cannot skip
             // recurrence generation or deferred-clone cleanup below.
             try {
@@ -461,6 +529,7 @@ public class TodoService {
         next.setRepeatDuration(source.getRepeatDuration());
         // Recurrence is never a roadmap step — roadmapOrder stays with the step chain.
         next.setGoalId(source.getGoalId());
+        next.setSkillId(source.getSkillId());
         // timeTaken does not travel; only the explicit estimate does.
         next.setEstimatedMinutes(source.getEstimatedMinutes());
         try {
@@ -588,6 +657,9 @@ public class TodoService {
             case "goalId":
                 applyGoalId(item, value);
                 break;
+            case "skillId":
+                applySkillId(item, value);
+                break;
             case "roadmapOrder":
                 if (value == null || value.isBlank() || "null".equals(value)) {
                     item.setRoadmapOrder(null);
@@ -642,6 +714,21 @@ public class TodoService {
         item.setLongTerm(true);
     }
 
+    private void applySkillId(TodoItem item, String value) {
+        if (value == null || value.isBlank() || "null".equals(value)) {
+            item.setSkillId(null);
+            return;
+        }
+        long skillId;
+        try {
+            skillId = Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid skillId");
+        }
+        requireSkill(skillId);
+        item.setSkillId(skillId);
+    }
+
     private void recordFieldEvent(Long taskId, String field, TodoItem item) {
         try {
             if ("complete".equals(field)) {
@@ -682,6 +769,8 @@ public class TodoService {
                 return "long-term flag";
             case "goalId":
                 return "goal";
+            case "skillId":
+                return "skill";
             case "roadmapOrder":
                 return "roadmap position";
             case "estimatedMinutes":

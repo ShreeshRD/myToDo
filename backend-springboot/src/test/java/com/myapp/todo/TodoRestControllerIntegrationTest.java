@@ -14,6 +14,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +49,9 @@ class TodoRestControllerIntegrationTest {
 
         @Autowired
         private SubtaskRepository subtaskRepository;
+
+        @Autowired
+        private GoalRepository goalRepository;
 
         private String baseUrl;
 
@@ -110,6 +114,39 @@ class TodoRestControllerIntegrationTest {
                 assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
                 assertThat(response.getBody()).isNotNull();
                 assertThat(response.getBody()).hasSize(2);
+        }
+
+        @Test
+        void testTaskSkillCanBeCreatedChangedAndCleared() {
+                Goal skill = new Goal("Practice");
+                skill.setKind(Goal.Kind.SKILL);
+                Long skillId = goalRepository.save(skill).getId();
+                try {
+                        java.net.URI url = UriComponentsBuilder.fromUriString(baseUrl + "/add")
+                                        .queryParam("name", "Practice task")
+                                        .queryParam("category", "None")
+                                        .queryParam("taskDate", LocalDate.now())
+                                        .queryParam("skillId", skillId)
+                                        .build().toUri();
+                        ResponseEntity<TodoOperationResult> response = restTemplate.postForEntity(
+                                        url, null, TodoOperationResult.class);
+                        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+                        TodoItem task = Objects.requireNonNull(response.getBody()).getItem();
+                        assertThat(task.getSkillId()).isEqualTo(skillId);
+                        assertThat(task.isLongTerm()).isFalse();
+
+                        String patchUrl = baseUrl + "/patch/" + task.getId();
+                        restTemplate.postForObject(patchUrl, Map.of("skillId", "null"), TodoOperationResult.class);
+                        assertThat(repository.findById(task.getId()).orElseThrow().getSkillId()).isNull();
+
+                        restTemplate.postForObject(patchUrl, Map.of("skillId", skillId.toString()), TodoOperationResult.class);
+                        assertThat(repository.findById(task.getId()).orElseThrow().getSkillId()).isEqualTo(skillId);
+
+                        restTemplate.delete(baseUrl + "/goals/" + skillId);
+                        assertThat(repository.findById(task.getId()).orElseThrow().getSkillId()).isNull();
+                } finally {
+                        goalRepository.deleteById(skillId);
+                }
         }
 
         @Test

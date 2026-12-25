@@ -83,6 +83,14 @@
     }
 }
 
+.skill-card-open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+}
+
+.skill-card-delete { z-index: 1; }
+
 .skill-card-header {
     display: flex;
     justify-content: space-between;

@@ -102,34 +102,36 @@ describe('TaskContext', () => {
             assignedTime: 'null',
             goalId: 'null',
             estimatedMinutes: 'null',
+            skillId: 'null',
         });
         expect(mockFetchTasks).toHaveBeenCalled();
     });
 
-    it('passes an explicit estimate through on edit and on create', async () => {
+    it('passes the skill and explicit estimate through on edit and on create', async () => {
         const wrapper = ({ children }) => <TaskProvider>{children}</TaskProvider>;
         const { result } = renderHook(() => useTasks(), { wrapper });
 
         await act(async () => {
             await result.current.onPopupClose(
                 1, 'Estimate me', '2025-12-21', 'Work', 1, 'NONE', 0, 5,
-                null, false, 0, false, null, 45
+                null, false, 0, false, null, 45, 9
             );
         });
 
         expect(service.updateTaskFields).toHaveBeenCalledWith(1, expect.objectContaining({
             estimatedMinutes: '45',
+            skillId: '9',
         }));
 
         await act(async () => {
             await result.current.onPopupClose(
                 -1, 'New estimated', '2025-12-21', 'Work', 1, 'NONE', 0, 0,
-                null, false, 0, false, null, 30
+                null, false, 0, false, null, 30, 9
             );
         });
 
         expect(service.addTask).toHaveBeenCalledWith(
-            'New estimated', '2025-12-21', 'Work', 1, 'NONE', 0, false, null, 30
+            'New estimated', '2025-12-21', 'Work', 1, 'NONE', 0, false, null, 30, 9
         );
     });
 });

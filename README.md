@@ -23,7 +23,7 @@ Set profile with - SPRING_PROFILES_ACTIVE=prod
 
 Windows: run both dev servers with `dev.cmd` or `.\dev.ps1` (Ctrl+C stops both).
 
-For production deployment, run `./update-prod.sh` on Linux or `update-prod.cmd` on Windows. The Windows script starts the backend in the background; its logs and PID file are in the sibling `todo-prod` directory.
+For production deployment, run `./update-prod.sh` on Linux. On Windows, deploy once with `update-prod.cmd`, then run `./install-prod-service.ps1` from an elevated PowerShell to register the `todo-backend` service. It uses WinSW for automatic startup and restart after failures. Subsequent deployments use `update-prod.cmd` from an elevated terminal. Check status with `Get-Service todo-backend` and find service logs in the sibling `todo-prod/service/logs` directory.
 
 Pre-Requisites - 
 Java Version 21
