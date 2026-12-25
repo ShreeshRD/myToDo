@@ -8,8 +8,8 @@ export const initializeProjectList = async (names) =>
 export const renameProject = async (oldName, newName) =>
 	(await axios.put(`${API_URL}/project-list/rename`, { oldName, newName })).data;
 
-export const saveProjectList = async (names) =>
-	(await axios.put(`${API_URL}/project-list`, names)).data;
+export const saveProjectList = async (previous, names, remove, deleteIncomplete) =>
+	(await axios.put(`${API_URL}/project-list`, { previous, names, remove, deleteIncomplete })).data;
 
 /**
  * Fetches all tasks from the backend
@@ -181,10 +181,15 @@ export const addTask = async (task, tdate, category = "None", priority = 0, repe
 			// Same queue slot as the create so no other mutation can interleave.
 			// Raw axios here (not updateTaskFields) to avoid re-entering the queue.
 			if (estimatedMinutes != null && estimatedMinutes > 0) {
-				const patch = await axios.post(`${API_URL}/patch/${item.id}`, {
-					estimatedMinutes: String(estimatedMinutes),
-				});
-				item = patch.data.item ?? item;
+				try {
+					const patch = await axios.post(`${API_URL}/patch/${item.id}`, {
+						estimatedMinutes: String(estimatedMinutes),
+					});
+					if (patch.data.status?.startsWith('Error')) throw new Error(patch.data.status);
+					item = patch.data.item ?? item;
+				} catch {
+					window.alert('Task created. Check the estimate before editing it again.');
+				}
 			}
 			return item;
 		} catch (error) {

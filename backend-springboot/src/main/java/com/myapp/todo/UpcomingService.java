@@ -19,7 +19,7 @@ public class UpcomingService {
     public record Moved(Long id, LocalDate from, LocalDate to) {}
 
     public record Move(long id, LocalDate from, LocalDate date, String group,
-                       boolean whole, boolean reorder, Long join, Long before) {}
+                       boolean whole, boolean reorder, Long join, Long before, List<Long> members) {}
 
     private ResponseStatusException stale() {
         return new ResponseStatusException(HttpStatus.CONFLICT, "Upcoming changed. Please refresh.");
@@ -62,11 +62,13 @@ public class UpcomingService {
         if (!Objects.equals(anchor.getUpcomingGroup(), move.group())) throw stale();
         var moving = source.stream().filter(t -> t == anchor || (move.whole()
             && move.group().equals(t.getUpcomingGroup()) && !t.isComplete())).toList();
-        if (move.whole() && anchor.isComplete()) throw stale();
+        if (move.whole() && (anchor.isComplete() || move.members() == null ||
+                !new HashSet<>(move.members()).equals(new HashSet<>(moving.stream().map(TodoItem::getId).toList())))) throw stale();
         source.removeAll(moving);
         int index = target.size();
         if (move.reorder() && (source != target || move.group() == null || move.join() != null)) throw stale();
         String group = move.whole() || move.reorder() ? move.group() : null;
+        if (move.whole() && source != target) group = UUID.randomUUID().toString();
         if (move.join() != null) {
             var other = target.stream().filter(t -> t.getId().equals(move.join())).findFirst().orElseThrow(this::stale);
             if (other.isComplete() || anchor.isComplete()) throw stale();
@@ -74,6 +76,7 @@ public class UpcomingService {
             if (group == null) {
                 group = UUID.randomUUID().toString();
                 other.setUpcomingGroup(group);
+                if (other.getPushedFromId() != null) other.setMovedInUpcoming(true);
             }
             index = target.indexOf(other) + 1;
         } else if (move.before() != null) {

@@ -19,6 +19,12 @@ function Upcoming() {
 
     const [notice, setNotice] = useState('');
     const [saving, setSaving] = useState(false);
+    const [stale, setStale] = useState(false);
+    async function refreshBoard() {
+        const refreshed = await fetchTasks();
+        setStale(!refreshed);
+        if (refreshed) setPending(null);
+    }
     useEffect(() => {
         let day = dayjs().format('YYYY-MM-DD');
         const timer = setInterval(() => {
@@ -148,7 +154,7 @@ function Upcoming() {
     if (pending) columns[pending.date] = pending.rows;
 
     async function dissolve(task) {
-        if (saving || drag.current) return;
+        if (stale || saving || drag.current) return;
         setSaving(true);
         setNotice('');
         try {
@@ -156,7 +162,7 @@ function Upcoming() {
         } catch {
             setNotice('Could not ungroup tasks. Check the refreshed list and try again.');
         } finally {
-            try { await fetchTasks(); } finally { setSaving(false); }
+            try { await refreshBoard(); } finally { setSaving(false); }
         }
     }
 
@@ -192,8 +198,7 @@ function Upcoming() {
         } catch {
             setNotice('Could not move tasks. Check the refreshed list and try again.');
         } finally {
-            await fetchTasks();
-            setPending(null);
+            await refreshBoard();
             setSaving(false);
         }
     }
@@ -207,10 +212,11 @@ function Upcoming() {
             }
         }} onDragEnd={onDrop}>
             <div className={`weekItems ${showPopup ? 'inactive' : ''}`}>
-                {notice && <button className="move-warning" onClick={() => setNotice('')}>{notice}</button>}
+                {stale && <button className="move-warning" onClick={refreshBoard}>Refresh failed. Retry loading tasks</button>}
+                {!stale && notice && <button className="move-warning" onClick={() => setNotice('')}>{notice}</button>}
                 {Object.entries(columns).map(([date,rows]) => (
                     <ToDoDay key={date} id={date === 'Overdue' ? 100 : dates.indexOf(date)}
-                        date={date} rows={rows} dissolve={dissolve} preview={preview} fluid={fluid} saving={saving} past={date !== 'Overdue' && date < todayStr}
+                        date={date} rows={rows} dissolve={dissolve} preview={preview} fluid={fluid} saving={saving || stale} past={date !== 'Overdue' && date < todayStr}
                         tasks={rows.filter(r => !r.handle).map(r => r.task)} />
                 ))}
             </div>

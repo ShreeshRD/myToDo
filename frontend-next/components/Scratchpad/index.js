@@ -92,8 +92,15 @@ function Scratchpad({ theme, refreshTasks, projects = [] }) {
                     {MENU_ITEMS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
                 </select><FiChevronDown aria-hidden /></span>
                 {Object.entries({bold: FiBold, italic: FiItalic, underline: FiUnderline, strikeThrough: MdStrikethroughS})
-                    .map(([cmd, Icon]) => <button key={cmd} title={cmd} aria-label={cmd} onMouseDown={e => {
-                        e.preventDefault();
+                    .map(([cmd, Icon]) => <button key={cmd} title={cmd} aria-label={cmd} onMouseDown={e => e.preventDefault()} onClick={() => {
+                        const selection = window.getSelection();
+                        const block = selection?.anchorNode?.parentElement?.closest('.sp-main .block-content');
+                        if (block) {
+                            const range = selection.getRangeAt(0).cloneRange();
+                            block.focus();
+                            selection.removeAllRanges();
+                            selection.addRange(range);
+                        }
                         if (document.activeElement?.closest('.sp-main .block-content')) document.execCommand(cmd);
                     }}><Icon aria-hidden /></button>)}
                 <button disabled={!status.startsWith('Unsaved')} onClick={flush}>{status}</button>

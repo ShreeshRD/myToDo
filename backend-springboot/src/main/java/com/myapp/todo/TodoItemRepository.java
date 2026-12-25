@@ -16,8 +16,10 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
     int archiveProjects(@Param("names") java.util.Set<String> names);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update TodoItem t set t.category = :newName where t.category = :oldName and coalesce(t.archivedProject, false) = false")
+    @Query("update TodoItem t set t.category = :newName, t.archivedProject = null where t.category = :oldName and (t.complete = false or coalesce(t.archivedProject, false) = false)")
     int renameProject(@Param("oldName") String oldName, @Param("newName") String newName);
+
+    List<TodoItem> findByCategoryAndCompleteFalse(String category);
 
     List<TodoItem> findByTaskDate(LocalDate taskDate);
 

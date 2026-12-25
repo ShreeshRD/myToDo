@@ -195,7 +195,18 @@ export async function completeTask(args = {}, ctx) {
 
   // Backend owns recurrence: completing returns nextTask when it created one,
   // or a warning explaining why it did not.
-  const result = await api.update(id, "complete", "true");
+  const { practice_minutes: minutes, practice_rating: rating } = args;
+  const practice = minutes !== undefined || rating !== undefined;
+  if (practice && (task.skillId == null || !Number.isInteger(minutes) || minutes < 1 || minutes > 2147483647 ||
+      !Number.isInteger(rating) || rating < 1 || rating > 5)) {
+    throw new ToolError("invalid_practice", "Supply positive practice_minutes and practice_rating (1-5) together for a skill task");
+  }
+  if (!practice && task.skillId != null && !(task.timeTaken > 0 || task.estimatedMinutes > 0)) {
+    throw new ToolError("practice_required", "Supply practice_minutes and practice_rating (1-5)");
+  }
+  const result = practice
+    ? await api.patch(id, { complete: "true", inProgress: "false", practiceMinutes: String(minutes), practiceRating: String(rating) })
+    : await api.update(id, "complete", "true");
   if (result?.status && String(result.status).startsWith("Error")) {
     throw new ToolError("backend_error", result.status);
   }

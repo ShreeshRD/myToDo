@@ -10,6 +10,8 @@ All files under `mcp/`.
 
 ## Local Contracts
 
+- `complete_task` accepts `practice_minutes` and `practice_rating` (1–5) together for a skill task. Both are required without tracked time or an estimate.
+
 - `create_task` and `update_task` accept `estimated_minutes` as a positive 32-bit integer. Pass `null` on update to clear it. Compact tasks omit unset estimates. Creation patches `estimatedMinutes` alongside notes after adding the task. If `estimated_minutes_not_saved` appears, update the returned task ID instead of creating another task.
 
 - Node 24 ESM JavaScript; no build step.

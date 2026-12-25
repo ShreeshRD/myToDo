@@ -378,10 +378,11 @@ function TaskDetailDrawer() {
     // no explicit estimate is set (fallback is already displayed either way).
     const canUseTrackedAsEstimate = task.timeTaken > 0 && !(task.estimatedMinutes > 0);
 
-    const useTrackedAsEstimate = () => {
+    const useTrackedAsEstimate = async () => {
         const minutes = Math.ceil(task.timeTaken / 60000);
         if (minutes > 0) {
-            updateTask(task.id, 'estimatedMinutes', minutes, task.taskDate);
+            const saved = await updateTask(task.id, 'estimatedMinutes', minutes, task.taskDate);
+            if (saved?.failed) window.alert('Estimate was not saved. Please try again.');
         }
     };
 

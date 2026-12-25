@@ -10,7 +10,12 @@ function inline(node) {
     const tag = node.nodeName.toLowerCase();
     const out = ['b','strong','em','i','u','s','strike','br'].includes(tag)
         ? document.createElement(tag) : document.createDocumentFragment();
-    for (const child of node.childNodes) out.append(inline(child));
+    for (const child of node.childNodes) {
+        if (child.previousSibling && [child, child.previousSibling].some(n => /^(DIV|P|LI)$/.test(n.nodeName))) {
+            out.append(document.createElement('br'));
+        }
+        out.append(inline(child));
+    }
     return out;
 }
 

@@ -32,7 +32,9 @@ SQLite database file (`todo.db` in `backend-springboot/`)
 
 ### Scratchpad pages
 
-The development and production databases are independent. On first GET of /todo/scratchpad/pages the backend copies the legacy block array from Scratchpad row 1 to the old page in row 2. Preserve row 1 for recovery. Reopening reads row 2 without migrating again. Do not delete row 2 to restore an older version.
+The development and production databases are independent. On first GET of /todo/scratchpad/pages the backend copies the legacy block array from Scratchpad row 1 to the old page in row 2. Preserve row 1 for recovery. Reopening reads row 2 without migrating again. Do not delete row 2 to restore an older version. SQLite blocks legacy updates to row 1 after migration. Before a writable downgrade, stop the service, back up the database and reconcile all pages with the legacy format.
+
+On Linux, the updater keeps the original database as todo.db.pre-cutover and redirects the old path to the active database. If two independent databases exist, reconcile them offline before restarting. Never restore a stale database with an older JAR.
 
 POST to the same endpoint with both the previous content string and the new content string. A stale write returns HTTP 409. Copy unsaved edits before refreshing in that case. Back up the SQLite database before deploying and verify the old page against the original array, including nested toggles and completed items. Run the Scratchpad Jest suite from frontend-next with npx jest Scratchpad --runInBand.
 

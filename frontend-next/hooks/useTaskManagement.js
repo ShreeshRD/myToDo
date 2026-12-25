@@ -85,8 +85,10 @@ const useTaskManagement = () => {
 
             setOverdueTasks(newOverdueTasks);
             setTaskDays(newTaskDays);
+            return true;
         } catch (error) {
             console.error("Error fetching tasks:", error);
+            return false;
         }
     }, [sortTasks]);
 
@@ -151,7 +153,7 @@ const useTaskManagement = () => {
         if (field === "inProgress" && value === true) {
             startInProgressSession(id);
         } else if ((field === "inProgress" && value === false) || (field === "complete" && value === true)) {
-            const elapsed = endInProgressSession(id);
+            const elapsed = endInProgressSession(id, logPractice);
             if (elapsed !== null) {
                 const target = findTask(id);
                 if (target) {
@@ -162,6 +164,21 @@ const useTaskManagement = () => {
         const timeTakenUpdate = closedTimeTaken !== null ? { timeTaken: closedTimeTaken } : {};
 
         const targetId = id ? id.toString() : '';
+
+        if (field === 'estimatedMinutes') {
+            try {
+                const saved = await updateField(id, field, value);
+                if (saved?.status?.startsWith("Error")) throw new Error(saved.status);
+                const sync = days => Object.fromEntries(Object.entries(days).map(([key, tasks]) =>
+                    [key, tasks.map(t => String(t.id) === targetId ? {...t, estimatedMinutes: value} : t)]));
+                setTaskDays(sync);
+                setCompletedTasks(sync);
+                setOverdueTasks(sync);
+                return { failed: false };
+            } catch {
+                return { failed: true };
+            }
+        }
 
         // 1. Update UI immediately (optimistic update)
         if (field === "complete") {
@@ -264,6 +281,7 @@ const useTaskManagement = () => {
         return mutation
             .then(async (result) => {
                 if (result?.status?.startsWith("Error")) throw new Error(result.status);
+                if (logPractice) clearInProgressSession(id);
                 // Persist inProgress clear alongside complete so refetch matches UI
                 if (field === "complete" && value === true) {
                     updateField(id, "inProgress", false).catch((error) => {

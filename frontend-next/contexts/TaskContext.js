@@ -137,7 +137,7 @@ export const TaskProvider = ({ children }) => {
                 // Update in place so the task keeps its ID. History, subtasks and
                 // push chains all depend on a stable identity.
                 try {
-                    await updateTaskFields(taskID, {
+                    const result = await updateTaskFields(taskID, {
                         taskName,
                         taskDate: dateChoice,
                         category: projectChoice,
@@ -150,10 +150,12 @@ export const TaskProvider = ({ children }) => {
                         estimatedMinutes: estimatedMinutes == null ? "null" : String(estimatedMinutes),
                         skillId: skillId == null ? "null" : String(skillId),
                     });
+                    if (result?.status?.startsWith('Error')) throw new Error(result.status);
                     await taskManagement.fetchTasks();
                 } catch (err) {
                     console.error('updateTaskFields backend failed:', err);
-                    return;
+                    window.alert('Could not save changes. Please try again.');
+                    return false;
                 }
             } else {
                 let task;
@@ -161,7 +163,8 @@ export const TaskProvider = ({ children }) => {
                     task = await addTask(taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, goalId, estimatedMinutes, skillId);
                 } catch (err) {
                     console.error('addTask backend failed:', err);
-                    return;
+                    window.alert('Could not create task. Please try again.');
+                    return false;
                 }
 
                 if (assignedTime) {

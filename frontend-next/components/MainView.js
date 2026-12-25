@@ -37,9 +37,7 @@ function MainView() {
 		popupDate,
 		popupTaskItem,
 		fetchTasks,
-		setSelectedProjects,
-		deleteTasksByCategory,
-		clearCategoryForTasks
+		setSelectedProjects
 	} = useTasks();
 
 	useEffect(() => {
@@ -58,15 +56,21 @@ function MainView() {
 		return () => { active = false; };
 	}, []);
 
-	const changeProjects = (change) => {
+	const changeProjects = (change, remove, deleteIncomplete) => {
 		projectQueue.current = projectQueue.current.then(async () => {
 			if (!projectsRef.current) throw new Error("Projects have not loaded");
-			const updated = await saveProjectList(change(projectsRef.current));
+			const previous = projectsRef.current;
+			const updated = await saveProjectList(previous, change(previous), remove, deleteIncomplete);
 			projectsRef.current = updated;
 			setProjects(updated);
+			if (remove) {
+				setSelectedProjects(prev => prev.filter(name => name !== remove));
+				await fetchTasks();
+			}
 		}).catch(error => {
 			console.error("Failed to save projects:", error);
-			alert("Could not save projects. Please check the connection and try again.");
+			setProjects([...projectsRef.current]);
+			alert("Could not save projects. Reload to check for changes before retrying.");
 		});
 		return projectQueue.current;
 	};
@@ -86,10 +90,6 @@ function MainView() {
 		}
 	};
 
-	const removeProject = (projectName) => {
-		return changeProjects(prev => prev.filter(p => p !== projectName));
-	};
-
 	const handleRename = (oldName, newName) => {
 		const pending = projectQueue.current.then(async () => {
 			const names = await renameProject(oldName, newName);
@@ -103,21 +103,14 @@ function MainView() {
 	};
 
 	const reorderProjects = (newOrder) => {
-		changeProjects(() => newOrder);
+		changeProjects(prev => {
+			const ordered = newOrder.filter(name => prev.includes(name));
+			return [...ordered, ...prev.filter(name => !ordered.includes(name))];
+		});
 	};
 
 	const deleteProjectWithTasks = async (projectName, deleteIncomplete) => {
-		if (!projectsRef.current) return;
-		if (deleteIncomplete) {
-			// Delete incomplete tasks with this category
-			await deleteTasksByCategory(projectName);
-		} else {
-			// Clear category for incomplete tasks (set to "None")
-			await clearCategoryForTasks(projectName);
-		}
-
-		// Remove project from list
-		removeProject(projectName);
+		return changeProjects(() => null, projectName, deleteIncomplete);
 	};
 
 	const dummySetDate = () => { };
@@ -125,7 +118,7 @@ function MainView() {
 	return (
 		<div className="App">
 			<div className={`app-container ${theme}`}>
-				<Sidebar setShowPopup={callPopup} show={showSidebar} setShowSidebar={setShowSidebar} setTheme={setTheme} theme={theme} viewPage={viewPage} setViewPage={setViewPage} projects={projects} addProject={addProject} removeProject={removeProject} renameProject={handleRename} reorderProjects={reorderProjects} deleteProjectWithTasks={deleteProjectWithTasks} popupBlur={showPopup && theme === 'glass'} />
+				<Sidebar setShowPopup={callPopup} show={showSidebar} setShowSidebar={setShowSidebar} setTheme={setTheme} theme={theme} viewPage={viewPage} setViewPage={setViewPage} projects={projects} addProject={addProject} renameProject={handleRename} reorderProjects={reorderProjects} deleteProjectWithTasks={deleteProjectWithTasks} popupBlur={showPopup && theme === 'glass'} />
 				{showPopup && (<CreateTaskPopup setTrigger={onPopupClose} onPopupClose={onPopupClose} date={popupDate} projects={projects} theme={theme} task={popupTaskItem} />)}
 				<TaskDetailDrawer />
 				<PushTaskPopup />

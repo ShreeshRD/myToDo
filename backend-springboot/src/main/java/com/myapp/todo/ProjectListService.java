@@ -63,6 +63,26 @@ public class ProjectListService {
 
     private final TodoItemRepository tasks;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private TodoService todos;
+
+    @org.springframework.transaction.annotation.Transactional
+    public synchronized List<String> edit(List<String> previous, List<String> names, String remove, boolean deleteIncomplete) {
+        var current = repository.findById(1L).map(this::decode).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.CONFLICT));
+        if (!current.equals(previous)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Reload projects");
+        if (remove == null) {
+            if (names == null || !names.containsAll(current)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            return save(names);
+        }
+        if (!current.remove(remove) || "None".equals(remove)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        for (var task : tasks.findByCategoryAndCompleteFalse(remove)) {
+            if (deleteIncomplete) todos.deleteTask(task.getId());
+            else task.setCategory("None");
+        }
+        return save(current);
+    }
+
     @org.springframework.transaction.annotation.Transactional
     public synchronized List<String> rename(String oldName, String newName) {
         List<String> names = repository.findById(1L).map(this::decode).orElseThrow(

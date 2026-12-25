@@ -53,6 +53,19 @@ class ProjectListIntegrationTest {
         assertThat(service.initialize(List.of())).containsExactly("Home");
     }
 
+    @Test void staleEditsCannotOverwriteRenameOrDeleteTasks() {
+        var previous = service.save(List.of("Work"));
+        TodoItem item = new TodoItem();
+        item.setCategory("Work");
+        Long id = tasks.save(item).getId();
+        service.rename("Work", "Office");
+        assertThatThrownBy(() -> service.edit(previous, null, "Work", true)).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> service.edit(previous, List.of("Work", "Home"), null, false)).isInstanceOf(RuntimeException.class);
+        assertThat(tasks.findById(id).orElseThrow().getCategory()).isEqualTo("Office");
+        service.edit(List.of("Office"), null, "Office", false);
+        assertThat(tasks.findById(id).orElseThrow().getCategory()).isEqualTo("None");
+    }
+
     @BeforeEach void clear() { repository.deleteAll(); }
 
     @Test void importsOnceAndPreservesOrderAndEmptyLists() {

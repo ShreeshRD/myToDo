@@ -73,7 +73,8 @@ public class TodoService {
         if (minutes == null || minutes < 1) throw new IllegalArgumentException("Enter practice duration and rating");
         SkillOccurrence occurrence = new SkillOccurrence(task.getSkillId(), task.getCompletedAt().toLocalDate(), minutes, rating);
         // Resolve the prior entry before the SQLite write transaction allocates a new ID.
-        if (task.getPracticeOccurrenceId() != null && skillOccurrences.existsById(task.getPracticeOccurrenceId())) {
+        if (task.getPracticeOccurrenceId() != null && skillOccurrences.findById(task.getPracticeOccurrenceId())
+                .filter(previous -> task.getSkillId().equals(previous.getGoalId())).isPresent()) {
             occurrence.setId(task.getPracticeOccurrenceId());
         }
         var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);

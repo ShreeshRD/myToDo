@@ -121,12 +121,15 @@ $ManagedId = 0
 if (Test-Path -LiteralPath $PidFile) {
     $processId = 0
     if (-not [int]::TryParse((Get-Content -LiteralPath $PidFile -Raw).Trim(), [ref]$processId)) { throw "Invalid PID file: $PidFile" }
+    $retained = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($retained) { $null = $retained.Handle }
     $process = Get-CimInstance Win32_Process -Filter "ProcessId = $processId"
     if ($process) {
         if ($process.Name -notmatch '^javaw?\.exe$' -or -not $process.CommandLine -or
             $process.CommandLine.IndexOf($ProdDir, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
             throw "PID $processId does not identify this production backend; check $PidFile."
         }
+        if (!$retained -or $retained.HasExited) { throw 'Backend changed during process validation.' }
         $ManagedId = $processId
     }
 }
@@ -137,8 +140,8 @@ if (@($Listeners | Where-Object { $_.OwningProcess -ne $ManagedId }).Count -gt 0
 if (Test-Path -LiteralPath $PidFile) {
     if ($ManagedId -ne 0) {
         Write-Host "Stopping production backend (PID $processId)..."
-        Stop-Process -Id $processId
-        Wait-Process -Id $processId -Timeout 30 -ErrorAction Stop
+        Stop-Process -InputObject $retained
+        if (!$retained.WaitForExit(30000)) { throw 'Timed out stopping production backend.' }
     }
     Remove-Item -LiteralPath $PidFile -Force
 }
@@ -146,11 +149,12 @@ if (Test-Path -LiteralPath $PidFile) {
 if (-not (Test-Path -LiteralPath $Database -PathType Leaf)) {
     # SQLite's backup API captures committed WAL data as well as the main file.
     $Migration = @'
+from contextlib import closing
 import os, pathlib, sqlite3, sys, tempfile
 fd, temp = tempfile.mkstemp(prefix='.todo-migration-', dir=os.path.dirname(sys.argv[2]))
 os.close(fd)
 try:
-    with sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True) as source, sqlite3.connect(temp) as dest:
+    with closing(sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + '?mode=ro', uri=True)) as source, closing(sqlite3.connect(temp)) as dest:
         source.backup(dest)
     os.rename(temp, sys.argv[2])
 finally:

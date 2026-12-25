@@ -71,19 +71,14 @@ function CalendarView() {
     };
 
     const handleToggleTask = async (task) => {
-        if (!task.complete) {
-            // Detach any running timer; the complete update records timeTaken
-            await stopStopwatch(task);
-        }
-        await updateTask(task.id, "complete", !task.complete, task.taskDate);
+        const result = await updateTask(task.id, "complete", !task.complete, task.taskDate);
+        if (!task.complete && !result?.failed && !result?.cancelled) await stopStopwatch(task);
     };
 
     const handleUncheckOverdueTask = async (task) => {
         // For overdue tasks, we just toggle the complete status
-        if (!task.complete) {
-            await stopStopwatch(task);
-        }
-        await updateTask(task.id, "complete", !task.complete, task.taskDate);
+        const result = await updateTask(task.id, "complete", !task.complete, task.taskDate);
+        if (!task.complete && !result?.failed && !result?.cancelled) await stopStopwatch(task);
     };
 
     // Get count of overdue tasks

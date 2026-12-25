@@ -16,9 +16,11 @@ $Database = Join-Path $DatabaseDir 'todo.db'
 $Java = if ($env:JAVA_HOME) { Join-Path $env:JAVA_HOME 'bin\java.exe' } else { (Get-Command java.exe).Source }
 $Java = (Get-Item -LiteralPath $Java).FullName
 
-function Grant-LocalServiceAccess([string]$Path, [string]$Rights) {
-    & icacls.exe $Path /grant ('*S-1-5-19:' + $Rights) | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not grant LocalService access to '$Path'." }
+$OriginalAccess = [ordered]@{}
+function Grant-BackendAccess([string]$Path, [string]$Rights) {
+    $OriginalAccess[$Path] = Get-Acl -LiteralPath $Path
+    & icacls.exe $Path /grant ("NT SERVICE\${ServiceName}:" + $Rights) | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not grant $ServiceName access to '$Path'." }
 }
 
 function Wait-ForBackend {
@@ -69,15 +71,7 @@ if ((Get-FileHash -LiteralPath $Download -Algorithm SHA256).Hash -ne $WinSWHash)
 New-Item -ItemType Directory -Path $ServiceDir, $LogDir -Force | Out-Null
 Copy-Item -LiteralPath $Download -Destination $Wrapper -Force
 Copy-Item -LiteralPath $LegacyJar -Destination $ServiceJar -Force
-Grant-LocalServiceAccess $ServiceDir '(OI)(CI)(RX)'
-Grant-LocalServiceAccess $LogDir '(OI)(CI)(M)'
-# SQLite creates journal files alongside the database and removes its own files.
-Grant-LocalServiceAccess $DatabaseDir '(RD,REA,RA,X,RC,S,WD)'
-Grant-LocalServiceAccess $Database '(M)'
-foreach ($Suffix in '-journal', '-wal', '-shm') {
-    $Sidecar = $Database + $Suffix
-    if (Test-Path -LiteralPath $Sidecar -PathType Leaf) { Grant-LocalServiceAccess $Sidecar '(M)' }
-}
+
 
 $JavaXml = [Security.SecurityElement]::Escape($Java)
 @"
@@ -108,6 +102,20 @@ $JavaXml = [Security.SecurityElement]::Escape($Java)
 if ($LASTEXITCODE -ne 0) { throw "WinSW install failed with exit code $LASTEXITCODE." }
 $LegacyStopped = $false
 try {
+    # The virtual account gives new SQLite sidecars a service-specific owner.
+    & sc.exe config $ServiceName obj= "NT SERVICE\$ServiceName"
+    if ($LASTEXITCODE -ne 0) { throw 'Could not configure the service account.' }
+    & sc.exe sidtype $ServiceName unrestricted
+    if ($LASTEXITCODE -ne 0) { throw 'Could not enable the service SID.' }
+    Grant-BackendAccess $ServiceDir '(OI)(CI)(RX)'
+    Grant-BackendAccess $LogDir '(OI)(CI)(M)'
+    # SQLite creates journal files alongside the database and removes its own files.
+    Grant-BackendAccess $DatabaseDir '(RD,REA,RA,X,RC,S,WD)'
+    Grant-BackendAccess $Database '(M)'
+    foreach ($Suffix in '-journal', '-wal', '-shm') {
+        $Sidecar = $Database + $Suffix
+        if (Test-Path -LiteralPath $Sidecar -PathType Leaf) { Grant-BackendAccess $Sidecar '(M)' }
+    }
     if ($LegacyProcess) {
         $LegacyProcess.Refresh()
         if (-not $LegacyProcess.HasExited) {
@@ -120,6 +128,11 @@ try {
     Wait-ForBackend
 } catch {
     Stop-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    foreach ($Path in $OriginalAccess.Keys) {
+        if (Test-Path -LiteralPath $Path) {
+            Set-Acl -LiteralPath $Path -AclObject $OriginalAccess[$Path] -ErrorAction Continue
+        }
+    }
     & $Wrapper uninstall
     if ($LegacyStopped) {
         $LegacyArgs = @('-Dspring.profiles.active=prod', '-jar', ('"' + $LegacyJar + '"'))

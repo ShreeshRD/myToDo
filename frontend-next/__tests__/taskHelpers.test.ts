@@ -24,6 +24,7 @@ describe('effectiveEstimateMinutes', () => {
         expect(effectiveEstimateMinutes({ estimatedMinutes: 0 })).toBeNull();
         expect(effectiveEstimateMinutes({ estimatedMinutes: null, timeTaken: 0 })).toBeNull();
         expect(effectiveEstimateMinutes({})).toBeNull();
+        // @ts-expect-error Exercise defensive handling of invalid runtime input.
         expect(effectiveEstimateMinutes(null)).toBeNull();
     });
 
@@ -54,6 +55,7 @@ describe('formatMinutes', () => {
     it('returns 0m for zero, negative and non-numeric input', () => {
         expect(formatMinutes(0)).toBe('0m');
         expect(formatMinutes(-5)).toBe('0m');
+        // @ts-expect-error Exercise defensive handling of invalid runtime input.
         expect(formatMinutes('abc')).toBe('0m');
     });
 });
@@ -67,15 +69,22 @@ describe('getRepeatDuration (existing behaviour)', () => {
     });
 });
 
+function requireSegments(tasks: object[]) {
+    const result = dayCapacitySegments(tasks);
+    if (!result) throw new Error('Expected a visible capacity bar');
+    return result;
+}
+
 describe('dayCapacitySegments', () => {
     it('returns null when the day has no estimated tasks', () => {
         expect(dayCapacitySegments([])).toBeNull();
         expect(dayCapacitySegments([{ name: 'a' }, { estimatedMinutes: 0 }])).toBeNull();
+        // @ts-expect-error Exercise defensive handling of invalid runtime input.
         expect(dayCapacitySegments(null)).toBeNull();
     });
 
     it('splits free / pending / done within the 3h budget', () => {
-        const segments = dayCapacitySegments([
+        const segments = requireSegments([
             { id: 1, estimatedMinutes: 30, complete: false },
             { id: 2, estimatedMinutes: 45, complete: false },
             { id: 3, estimatedMinutes: 15, complete: true },
@@ -92,7 +101,7 @@ describe('dayCapacitySegments', () => {
     });
 
     it('has zero pending width when everything is complete', () => {
-        const segments = dayCapacitySegments([
+        const segments = requireSegments([
             { estimatedMinutes: 60, complete: true },
             { estimatedMinutes: 30, complete: true },
         ]);
@@ -104,7 +113,7 @@ describe('dayCapacitySegments', () => {
     });
 
     it('drops green to zero when the day overflows the budget', () => {
-        const segments = dayCapacitySegments([
+        const segments = requireSegments([
             { estimatedMinutes: 200, complete: false },
             { estimatedMinutes: 40, complete: true },
         ]);
@@ -118,7 +127,7 @@ describe('dayCapacitySegments', () => {
     });
 
     it('ignores unestimated tasks in the mix', () => {
-        const segments = dayCapacitySegments([
+        const segments = requireSegments([
             { id: 1, estimatedMinutes: 30, complete: false },
             { id: 2, name: 'no estimate' },
             { id: 3, timeTaken: 0 },
@@ -130,7 +139,7 @@ describe('dayCapacitySegments', () => {
     });
 
     it('uses the timeTaken fallback for effective minutes', () => {
-        const segments = dayCapacitySegments([
+        const segments = requireSegments([
             { estimatedMinutes: null, timeTaken: 900000, complete: false }, // 15m
             { estimatedMinutes: 60, timeTaken: 900000, complete: true }, // explicit wins
         ]);

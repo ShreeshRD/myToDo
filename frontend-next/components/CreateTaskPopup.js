@@ -128,11 +128,16 @@ function CreateTaskPopup({ projects, theme, date, task }) {
     const timeTaken = task?.timeTaken || 0;
     // Linking a goal marks the task long-term (backend enforces this too).
     const longTerm = selectedGoalId != null ? true : (task?.longTerm || false);
-    // Empty / non-positive input means "no explicit estimate" (clears on edit).
-    const estimateInt = parseInt(estimatedMinutes, 10);
+    // Only an empty field clears the estimate.
+    const estimateInt = Number(estimatedMinutes);
+    if (estimatedMinutes && (!/^\d+$/.test(estimatedMinutes) || !Number.isInteger(estimateInt) || estimateInt < 1 || estimateInt > 2147483647)) {
+      window.alert('Enter a whole number of minutes between 1 and 2147483647.');
+      return;
+    }
     const estimateToPass = Number.isInteger(estimateInt) && estimateInt > 0 ? estimateInt : null;
 
-    onPopupClose(taskID, taskName, formattedDate, projectToPass, priorityValue, repeatTypeValue, repeatDurationInt, order, timeToPass, inProgress, timeTaken, longTerm, selectedGoalId, estimateToPass, selectedSkillId);
+    const saved = await onPopupClose(taskID, taskName, formattedDate, projectToPass, priorityValue, repeatTypeValue, repeatDurationInt, order, timeToPass, inProgress, timeTaken, longTerm, selectedGoalId, estimateToPass, selectedSkillId);
+    if (saved === false) return;
     setTaskName('');
     setSelectedDate(dayjs());
   };
@@ -208,8 +213,8 @@ function CreateTaskPopup({ projects, theme, date, task }) {
   };
 
   const handleEstimateChange = (event) => {
-    // Digits only; empty clears the explicit estimate (fallback may still apply).
-    const value = event.target.value.replace(/[^0-9]/g, '');
+    // Preserve invalid input for validation instead of silently stripping punctuation.
+    const value = event.target.value;
     setEstimatedMinutes(value);
   };
 
@@ -310,7 +315,8 @@ function CreateTaskPopup({ projects, theme, date, task }) {
           <TimeComponent selectedTime={assignedTime} handler={handleTimeChange} theme={theme} />
 
           <input
-            type="number"
+            type="text"
+            inputMode="numeric"
             className="no-background"
             placeholder="Estimate (min)"
             min={1}

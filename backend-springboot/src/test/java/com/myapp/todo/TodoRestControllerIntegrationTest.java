@@ -771,6 +771,42 @@ class TodoRestControllerIntegrationTest {
 
         @Test
         @Order(22)
+        @DisplayName("Completing under a new skill preserves the original practice history")
+        void practiceOwnership(@Autowired TodoItemRepository tasks, @Autowired TodoService service,
+                               @Autowired SkillOccurrenceRepository history, @Autowired GoalRepository goals) {
+                Goal skill = new Goal("Second skill");
+                skill.setKind(Goal.Kind.SKILL);
+                Long skillId = goals.save(skill).getId();
+                Long prior = history.save(new SkillOccurrence(99999L, LocalDate.now(), 20, 5)).getId();
+                TodoItem task = createTask("Practice", "Work");
+                task.setPracticeOccurrenceId(prior);
+                tasks.save(task);
+                service.patchTask(task.getId(), java.util.Map.of("skillId", skillId.toString(), "complete", "true",
+                                "practiceMinutes", "30", "practiceRating", "4"));
+                Long current = tasks.findById(task.getId()).orElseThrow().getPracticeOccurrenceId();
+                assertThat(current).isNotNull().isNotEqualTo(prior);
+                assertThat(history.findById(current).orElseThrow().getGoalId()).isEqualTo(skillId);
+                assertThat(history.findById(prior).orElseThrow().getGoalId()).isEqualTo(99999L);
+        }
+
+        @Test
+        @DisplayName("A stale group drag cannot move another browser's new member")
+        void staleGroupMove(@Autowired UpcomingService upcoming, @Autowired TodoItemRepository tasks) {
+                var date = LocalDate.now();
+                var first = new TodoItem(date, 1, "Work", "First");
+                var second = new TodoItem(date, 2, "Work", "Second");
+                first.setUpcomingGroup("shared");
+                second.setUpcomingGroup("shared");
+                Long id = tasks.save(first).getId();
+                Long other = tasks.save(second).getId();
+                var move = new UpcomingService.Move(id, date, date.plusDays(1), "shared", true, false,
+                                null, null, java.util.List.of(id));
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> upcoming.move(move))
+                                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+                assertThat(tasks.findById(other).orElseThrow().getTaskDate()).isEqualTo(date);
+        }
+
+        @Test
         @DisplayName("Upcoming moves protect deferred copies on reopen")
         void movedCopySurvives(@Autowired UpcomingService upcoming, @Autowired TodoItemRepository tasks,
                                @Autowired TodoService service, @Autowired TaskEventService events) {
@@ -781,7 +817,7 @@ class TodoRestControllerIntegrationTest {
                 TodoItem copy = new TodoItem(date, 1, "Work", "Deferred");
                 copy.setPushedFromId(original.getId());
                 Long id = tasks.save(copy).getId();
-                upcoming.move(new UpcomingService.Move(id, date, date.plusDays(1), null, false, false, null, null));
+                upcoming.move(new UpcomingService.Move(id, date, date.plusDays(1), null, false, false, null, null, null));
                 assertThat(events.countActivity(id)).isPositive();
                 events.deleteForTask(id);
                 service.updateTaskField(original.getId(), "complete", "false");

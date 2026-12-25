@@ -32,6 +32,7 @@ public class ScratchpadService {
     private final ObjectMapper json = new ObjectMapper();
 
     public synchronized Scratchpad pages() {
+        protectLegacyRow();
         return repository.findById(PAGES).orElseGet(() -> {
             String raw = getLastScratchpad().getContent();
             try {
@@ -47,6 +48,25 @@ public class ScratchpadService {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Unreadable legacy Scratchpad", ex);
             }
         });
+    }
+
+    private boolean protectedLegacy;
+
+    private void protectLegacyRow() {
+        if (protectedLegacy) return;
+        jdbc.execute((org.springframework.jdbc.core.ConnectionCallback<Void>) connection -> {
+            if (connection.getMetaData().getDatabaseProductName().equalsIgnoreCase("SQLite")) {
+                try (var statement = connection.createStatement()) {
+                    statement.execute("""
+                        CREATE TRIGGER IF NOT EXISTS scratchpad_legacy_readonly BEFORE UPDATE ON scratchpad
+                        WHEN OLD.id = 1 AND EXISTS (SELECT 1 FROM scratchpad WHERE id = 2)
+                        BEGIN SELECT RAISE(ABORT, 'Paged scratchpad exists. Reconcile before rollback.'); END
+                        """);
+                }
+            }
+            return null;
+        });
+        protectedLegacy = true;
     }
 
     public synchronized Scratchpad savePages(String previous, String content) throws java.io.IOException {
@@ -105,7 +125,7 @@ public class ScratchpadService {
                 var blocks = (com.fasterxml.jackson.databind.node.ArrayNode) source.get("blocks");
                 for (var choice : choices) {
                     String category = choice.category();
-                    if (category == null || category.isBlank() || category.length() > 200)
+                    if (category == null || category.isBlank() || (!choice.task() && category.length() > 200))
                         throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
                     int index = 0;
                     while (index < blocks.size() && !blocks.get(index).path("id").asText().equals(choice.id())) index++;

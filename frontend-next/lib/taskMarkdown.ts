@@ -1,7 +1,17 @@
 import { effectiveEstimateMinutes, formatMinutes } from './taskHelpers';
 import { formatTimeTaken } from './dateHelpers';
 
-export function taskMarkdown(t, checklist, events) {
+type Task = {
+    id: number; name: string; category?: string; complete?: boolean; inProgress?: boolean;
+    taskDate?: string; assignedTime?: string; createdAt?: string; completedAt?: string;
+    estimatedMinutes?: number; timeTaken?: number; priority?: number; longTerm?: boolean;
+    repeatType?: string; repeatDuration?: number; pushCount?: number; pushedFromId?: number;
+    chainRootId?: number; goalId?: number; skillId?: number; practiceOccurrenceId?: number;
+    roadmapOrder?: number; dayOrder?: number; description?: string;
+};
+type Activity = { createdAt: string; type: string; detail?: string; fromDate?: string; toDate?: string };
+
+export function taskMarkdown(t: Task, checklist: {title: string; done: boolean}[], events: Activity[]) {
     const estimate = effectiveEstimateMinutes(t);
     const fields = [
         ['Task', '#' + t.id], ['Project', t.category || 'None'],
@@ -9,7 +19,7 @@ export function taskMarkdown(t, checklist, events) {
         ['Scheduled', t.taskDate || 'Unscheduled'], ['Time', t.assignedTime],
         ['Created', t.createdAt], ['Completed', t.completedAt],
         ['Estimate', estimate == null ? null : formatMinutes(estimate)],
-        ['Time spent', t.timeTaken > 0 ? formatTimeTaken(t.timeTaken) : null],
+        ['Time spent', t.timeTaken && t.timeTaken > 0 ? formatTimeTaken(t.timeTaken) : null],
         ['Priority', t.priority], ['Type', t.longTerm ? 'Long-term' : 'Short-term'],
         ['Repeat', t.repeatType?.replaceAll('_', ' ')], ['Repeat interval', t.repeatDuration || null],
         ['Pushed', t.pushCount], ['Pushed from', t.pushedFromId], ['Chain root', t.chainRootId],

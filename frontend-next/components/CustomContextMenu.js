@@ -14,12 +14,12 @@ const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleL
 
         if (visible) {
             document.addEventListener('mousedown', handleClickOutside);
-            document.addEventListener('scroll', onClose, true); // Close on scroll
+            document.addEventListener('scroll', handleClickOutside, true); // Close on scroll
         }
 
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
-            document.removeEventListener('scroll', onClose, true);
+            document.removeEventListener('scroll', handleClickOutside, true);
         };
     }, [visible, onClose]);
 

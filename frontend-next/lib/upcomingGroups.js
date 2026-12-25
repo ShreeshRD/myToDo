@@ -28,6 +28,7 @@ export function upcomingMove(result, columns) {
     const rows = columns[drop.droppableId].filter(r => r.id !== draggableId);
     const other = combine && rows.find(r => r.id === combine.draggableId)?.task;
     if (combine && (!other || other.complete || task.complete || other.id === task.id)) return;
+    if (drop.droppableId === 'Overdue' && other && other.taskDate !== task.taskDate) return;
     const date = drop.droppableId === 'Overdue' ? (other?.taskDate || task.taskDate) : drop.droppableId;
     if (drop.droppableId === 'Overdue' && source.droppableId !== 'Overdue') return;
     if (!combine && drop.droppableId === source.droppableId && drop.index === source.index &&
@@ -38,5 +39,9 @@ export function upcomingMove(result, columns) {
     const next = rows.slice(insertion).find(r =>
         (!handle || r.task.upcomingGroup !== task.upcomingGroup) && r.task.id !== task.id && r.task.taskDate === date);
     return {id:task.id, from:task.taskDate, date, group:task.upcomingGroup || null,
-        whole:Boolean(handle), reorder:Boolean(destination?.reorder), join:join ? other.id : null, before:join ? null : next?.task.id ?? null};
+        ...(handle ? {members: columns[source.droppableId].filter(r => !r.handle && !r.task.complete &&
+            r.task.upcomingGroup === task.upcomingGroup && r.task.taskDate === task.taskDate).map(r => r.task.id)} : {}),
+        whole:Boolean(handle), reorder:Boolean(destination?.reorder || (result.mode === 'SNAP' && destination &&
+            !handle && task.upcomingGroup && source.droppableId === destination.droppableId &&
+            rows[destination.index - 1]?.task.upcomingGroup === task.upcomingGroup)), join:join ? other.id : null, before:join ? null : next?.task.id ?? null};
 }

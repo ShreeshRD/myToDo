@@ -2,7 +2,7 @@
 ============================================ */
 .day-cap-bar {
     display: flex;
-    width: 100%;
+    align-self: stretch;
     height: 7px;
     border-radius: 4px;
     overflow: hidden;

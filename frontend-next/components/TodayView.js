@@ -395,15 +395,13 @@ function TodayView() {
                                 e.stopPropagation();
                                 const newComplete = !task.complete;
                                 if (newComplete) {
-                                    // Detach any running timer; the complete update
-                                    // below records timeTaken from the in-progress session
-                                    await stopStopwatch(task);
                                     const counts = subtaskCounts[task.id];
                                     if (counts && counts.total > counts.done) {
                                         showRowWarning(task.id, 'Completed with open checklist items');
                                     }
                                 }
                                 const result = await updateTask(task.id, "complete", newComplete, task.taskDate);
+                                if (newComplete && !result?.failed && !result?.cancelled) await stopStopwatch(task);
                                 if (result?.warning) {
                                     showRowWarning(task.id, result.warning);
                                 }

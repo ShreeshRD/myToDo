@@ -398,6 +398,7 @@ export class FakeApi {
     this._record("patch", { id, fields });
     const task = this.tasks.find((t) => t.id === id);
     if (!task) return { status: "Error: Item not found", item: null };
+    if (fields.complete === "true") return this.update(id, "complete", "true");
     if (fields.estimatedMinutes !== undefined) {
       task.estimatedMinutes = fields.estimatedMinutes === "null" ? null : Number(fields.estimatedMinutes);
     }

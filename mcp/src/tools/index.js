@@ -204,8 +204,10 @@ export function registerWriteTools(server, deps) {
     {
       title: "Complete task",
       description:
-        "Mark a task complete. If it recurs, create the next instance (duplicate-safe) and return it.",
+        "Complete a task and return its next occurrence. For a skill with no tracked time or estimate, supply practice_minutes and practice_rating together.",
       inputSchema: {
+        practice_minutes: z.number().int().positive().max(2147483647).optional(),
+        practice_rating: z.number().int().min(1).max(5).optional(),
         id: ID.describe("Task id"),
       },
     },

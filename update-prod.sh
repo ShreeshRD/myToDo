@@ -43,6 +43,11 @@ mkdir -p "$PROD_DIR" "$BACKUP_DIR"
 # Copy the old database once, while the service is stopped, so no writes are
 # lost between the SQLite backup and the restart. Never overwrite a database
 # already present at the new location.
+# A legacy binary must follow the same database after cutover.
+if [ -e "$DATABASE_FILE" ] && [ -e "$OLD_DATABASE" ] && [ ! "$OLD_DATABASE" -ef "$DATABASE_FILE" ]; then
+    echo "Two production databases found. Stop and reconcile them before deployment." >&2
+    exit 1
+fi
 if [ ! -e "$DATABASE_FILE" ]; then
     if [ ! -f "$OLD_DATABASE" ]; then
         echo "No existing production database found at $OLD_DATABASE or $DATABASE_FILE." >&2
@@ -50,11 +55,12 @@ if [ ! -e "$DATABASE_FILE" ]; then
     fi
     if systemctl --user is-active --quiet "$SERVICE_NAME"; then
         systemctl --user stop "$SERVICE_NAME"
-        trap 'systemctl --user start "$SERVICE_NAME" || true' EXIT
+        trap 'echo "Migration interrupted. Verify database authority before restarting." >&2' EXIT
     fi
     echo "Copying production database to $DATABASE_FILE..."
     python3 - "$OLD_DATABASE" "$DATABASE_FILE" <<'PY'
 import os
+from contextlib import closing
 import sqlite3
 import sys
 import tempfile
@@ -62,13 +68,21 @@ import tempfile
 fd, temporary = tempfile.mkstemp(prefix=".todo-migration-", dir=os.path.dirname(sys.argv[2]))
 os.close(fd)
 try:
-    with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True) as source:
-        with sqlite3.connect(temporary) as destination:
+    with closing(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)) as source:
+        with closing(sqlite3.connect(temporary)) as destination:
             source.backup(destination)
+    # Preserve the original file, then atomically switch the legacy path.
+    os.link(sys.argv[1], sys.argv[1] + ".pre-cutover")
     os.link(temporary, sys.argv[2])
+    os.symlink(sys.argv[2], sys.argv[1] + ".cutover")
+    os.replace(sys.argv[1] + ".cutover", sys.argv[1])
 finally:
     os.unlink(temporary)
 PY
+fi
+
+if [ ! -e "$OLD_DATABASE" ]; then
+    ln -s "$DATABASE_FILE" "$OLD_DATABASE"
 fi
 
 # Back up every existing prod jar (its name may differ after a version bump)
