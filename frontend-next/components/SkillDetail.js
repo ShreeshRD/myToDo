@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import dayjs from 'dayjs';
+import { formatMinutes } from '../lib/taskHelpers';
 import {
 	getGoal,
 	updateGoal,
@@ -18,6 +19,7 @@ import ConfirmDialog from './ConfirmDialog';
 const RATING_OPTIONS = [1, 2, 3, 4, 5];
 
 function OccurrenceRow({ occurrence, onSave, onDelete, disabled }) {
+	const [editingDuration, setEditingDuration] = useState(false);
 	const [date, setDate] = useState(occurrence.date ?? '');
 	const [duration, setDuration] = useState(occurrence.durationMinutes != null ? String(occurrence.durationMinutes) : '');
 	const [rating, setRating] = useState(occurrence.rating != null ? String(occurrence.rating) : '');
@@ -55,15 +57,18 @@ function OccurrenceRow({ occurrence, onSave, onDelete, disabled }) {
 				disabled={disabled || saving}
 			/>
 			<label className="occurrence-field">
-				<span>min</span>
+				<span>{editingDuration ? 'min' : 'duration'}</span>
 				<input
-					type="number"
+					type={editingDuration ? 'number' : 'text'}
+					inputMode="numeric"
+					aria-label="Practice duration in minutes"
 					min="1"
 					step="1"
 					className="occurrence-duration"
-					value={duration}
+					value={editingDuration || !duration ? duration : formatMinutes(Number(duration))}
+					onFocus={() => setEditingDuration(true)}
 					onChange={(e) => setDuration(e.target.value)}
-					onBlur={commit}
+					onBlur={() => { setEditingDuration(false); commit(); }}
 					disabled={disabled || saving}
 				/>
 			</label>
@@ -306,8 +311,8 @@ function SkillDetail({ skillId, onBack, onChanged }) {
 					<span className="skill-stat-caption">all-time occurrence{count === 1 ? '' : 's'}</span>
 				</div>
 				<div className="skill-stat">
-					<span className="skill-stat-number">{totalMinutes}</span>
-					<span className="skill-stat-caption">total minutes</span>
+					<span className="skill-stat-number">{formatMinutes(totalMinutes)}</span>
+					<span className="skill-stat-caption">total practice time</span>
 				</div>
 			</div>
 
@@ -390,7 +395,7 @@ function SkillDetail({ skillId, onBack, onChanged }) {
 				open={toDelete != null}
 				title="Delete this occurrence?"
 				message={toDelete
-					? `${toDelete.date} · ${toDelete.durationMinutes} min · rating ${toDelete.rating}`
+					? `${toDelete.date} · ${formatMinutes(toDelete.durationMinutes)} · rating ${toDelete.rating ?? '—'}`
 					: ''}
 				confirmLabel="Delete"
 				onConfirm={confirmDeleteOccurrence}

@@ -5,6 +5,22 @@ import {
     getRepeatDuration,
 } from '../lib/taskHelpers';
 import { DAY_FREE_MINUTES } from '../lib/constants';
+import { formatTimeTaken } from '../lib/dateHelpers';
+
+describe('recorded time', () => {
+    it.each([
+        [0, '0s'],
+        [350, '1s'],
+        [59999, '59s'],
+        [60000, '1m'],
+        [3599999, '59m'],
+        [3600000, '1h'],
+        [9059999, '2h 30m'],
+        [90060000, '25h 1m'],
+    ] as const)('formats %i milliseconds as %s', (ms, expected) => {
+        expect(formatTimeTaken(ms)).toBe(expected);
+    });
+});
 
 describe('effectiveEstimateMinutes', () => {
     it('prefers the explicit estimate over tracked time', () => {
