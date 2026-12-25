@@ -771,6 +771,25 @@ class TodoRestControllerIntegrationTest {
 
         @Test
         @Order(22)
+        @DisplayName("Upcoming moves protect deferred copies on reopen")
+        void movedCopySurvives(@Autowired UpcomingService upcoming, @Autowired TodoItemRepository tasks,
+                               @Autowired TodoService service, @Autowired TaskEventService events) {
+                TodoItem original = createTask("Reopen after move", "Work");
+                original.setComplete(true);
+                tasks.save(original);
+                var date = java.time.LocalDate.now().plusDays(1);
+                TodoItem copy = new TodoItem(date, 1, "Work", "Deferred");
+                copy.setPushedFromId(original.getId());
+                Long id = tasks.save(copy).getId();
+                upcoming.move(new UpcomingService.Move(id, date, date.plusDays(1), null, false, false, null, null));
+                assertThat(events.countActivity(id)).isPositive();
+                events.deleteForTask(id);
+                service.updateTaskField(original.getId(), "complete", "false");
+                assertThat(tasks.findById(original.getId()).orElseThrow().isComplete()).isFalse();
+                assertThat(tasks.findById(id).orElseThrow().getTaskDate()).isEqualTo(date.plusDays(1));
+        }
+
+        @Test
         @DisplayName("POST /todo/update - uncompleting a pushed task deletes an untouched clone")
         void testUncompletePushedTaskDeletesUntouchedClone() {
                 // Arrange

@@ -27,6 +27,11 @@ public class TodoItem {
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;
     private String category;
+    // Nullable for existing SQLite rows. These markers are managed by the server.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Boolean archivedProject;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Boolean movedInUpcoming;
     private String name;
     private boolean complete;
     private RepeatPattern repeatType;
@@ -88,6 +93,7 @@ public class TodoItem {
     }
 
     public void setCategory(String category) {
+        if (!java.util.Objects.equals(this.category, category)) archivedProject = null;
         this.category = category;
     }
 

@@ -21,12 +21,35 @@ public class ProjectListService {
         this.mapper = mapper;
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public synchronized List<String> initialize(List<String> names) {
-        return repository.findById(1L).map(this::decode).orElseGet(() -> save(names));
+        // Older clients could create a project using the unassigned sentinel.
+        var existing = repository.findById(1L).map(this::decode);
+        List<String> initial = existing.orElse(names);
+        if (initial != null && initial.contains("None")) {
+            initial = initial.stream().filter(n -> !"None".equals(n)).toList();
+            return persist(initial);
+        }
+        return existing.isPresent() ? initial : persist(initial);
     }
 
+    @org.springframework.transaction.annotation.Transactional
     public synchronized List<String> save(List<String> names) {
-        if (names == null || names.stream().anyMatch(n -> n == null || n.isBlank() || !n.equals(n.trim()))
+        var previous = repository.findById(1L).map(this::decode);
+        if (previous.isPresent() && names != null) {
+            // Freeze history both on removal and on reuse of a legacy deleted name.
+            var changed = new HashSet<>(previous.get());
+            for (String name : names) {
+                if (!changed.add(name)) changed.remove(name);
+            }
+            changed.remove("None");
+            if (!changed.isEmpty()) tasks.archiveProjects(changed);
+        }
+        return persist(names);
+    }
+
+    private List<String> persist(List<String> names) {
+        if (names == null || names.stream().anyMatch(n -> n == null || "None".equals(n) || n.isBlank() || !n.equals(n.trim()))
                 || new HashSet<>(names).size() != names.size()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid project list");
         }
@@ -48,8 +71,10 @@ public class ProjectListService {
         if (index < 0 || "None".equals(oldName) || "None".equals(newName)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid project");
         }
+        if (oldName.equals(newName)) return names;
         names.set(index, newName);
-        save(names);
+        persist(names);
+        tasks.archiveProjects(java.util.Set.of(newName));
         tasks.renameProject(oldName, newName);
         return names;
     }

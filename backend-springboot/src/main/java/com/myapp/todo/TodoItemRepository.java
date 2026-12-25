@@ -11,8 +11,12 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
-    @Modifying
-    @Query("update TodoItem t set t.category = :newName where t.category = :oldName")
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update TodoItem t set t.archivedProject = true where t.complete = true and t.category in :names")
+    int archiveProjects(@Param("names") java.util.Set<String> names);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update TodoItem t set t.category = :newName where t.category = :oldName and coalesce(t.archivedProject, false) = false")
     int renameProject(@Param("oldName") String oldName, @Param("newName") String newName);
 
     List<TodoItem> findByTaskDate(LocalDate taskDate);

@@ -11,7 +11,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class UpcomingService {
     private final TodoItemRepository repository;
 
-    public UpcomingService(TodoItemRepository repository) { this.repository = repository; }
+    private final org.springframework.context.ApplicationEventPublisher events;
+
+    public UpcomingService(TodoItemRepository repository, org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events; this.repository = repository; }
+
+    public record Moved(Long id, LocalDate from, LocalDate to) {}
 
     public record Move(long id, LocalDate from, LocalDate date, String group,
                        boolean whole, boolean reorder, Long join, Long before) {}
@@ -76,6 +81,8 @@ public class UpcomingService {
             index = target.indexOf(next);
         }
         for (var item : moving) {
+            if (item.getPushedFromId() != null) item.setMovedInUpcoming(true);
+            events.publishEvent(new Moved(item.getId(), move.from(), move.date()));
             item.setTaskDate(move.date());
             item.setUpcomingGroup(group);
         }

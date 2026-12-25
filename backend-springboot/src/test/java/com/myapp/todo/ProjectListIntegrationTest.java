@@ -29,6 +29,30 @@ class ProjectListIntegrationTest {
         assertThat(tasks.findById(id).orElseThrow().getCategory()).isEqualTo("House");
     }
 
+    @Test void reusedNamesKeepDeletedHistory() {
+        service.save(List.of("Home"));
+        TodoItem old = new TodoItem();
+        old.setCategory("Home");
+        old.setComplete(true);
+        Long oldId = tasks.save(old).getId();
+        service.save(List.of());
+        service.save(List.of("Home"));
+        TodoItem current = new TodoItem();
+        current.setCategory("Home");
+        current.setComplete(true);
+        Long currentId = tasks.save(current).getId();
+        service.rename("Home", "House");
+        assertThat(tasks.findById(oldId).orElseThrow().getCategory()).isEqualTo("Home");
+        assertThat(tasks.findById(currentId).orElseThrow().getCategory()).isEqualTo("House");
+    }
+
+    @Test void reservedNameCannotBeAddedOrRenamed() {
+        service.initialize(List.of("Home", "None"));
+        assertThatThrownBy(() -> service.save(List.of("None"))).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> service.rename("Home", "None")).isInstanceOf(RuntimeException.class);
+        assertThat(service.initialize(List.of())).containsExactly("Home");
+    }
+
     @BeforeEach void clear() { repository.deleteAll(); }
 
     @Test void importsOnceAndPreservesOrderAndEmptyLists() {

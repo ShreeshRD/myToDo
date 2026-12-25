@@ -48,6 +48,10 @@ function Sidebar({
   }, [showAddInput]);
 
   const handleAddProject = () => {
+    if (newProjectName.trim() === "None") {
+      inputRef.current?.reportValidity();
+      return;
+    }
     if (newProjectName.trim()) {
       addProject(newProjectName.trim());
       setNewProjectName("");
@@ -169,7 +173,10 @@ function Sidebar({
                 className="projects__input"
                 placeholder="Project name..."
                 value={newProjectName}
-                onChange={(e) => setNewProjectName(e.target.value)}
+                onChange={(e) => {
+                  e.target.setCustomValidity(e.target.value.trim() === "None" ? "None is reserved for unassigned tasks." : "");
+                  setNewProjectName(e.target.value);
+                }}
                 onKeyDown={handleKeyDown}
                 onBlur={() => {
                   if (!newProjectName.trim()) {

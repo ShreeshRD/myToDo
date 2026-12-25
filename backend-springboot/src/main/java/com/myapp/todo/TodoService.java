@@ -357,7 +357,7 @@ public class TodoService {
     }
 
     private boolean isUntouchedClone(TodoItem clone) {
-        if (clone.isComplete()) {
+        if (clone.isComplete() || Boolean.TRUE.equals(clone.getMovedInUpcoming())) {
             return false;
         }
         if (clone.getTimeTaken() != null && clone.getTimeTaken() > 0) {
