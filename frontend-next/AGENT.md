@@ -10,6 +10,8 @@ All files under `frontend-next/`.
 
 ## Local Contracts
 
+- The Recycle Bin lists recently deleted tasks across project filters. Restore uses the server's deletion timestamp, refreshes task lists, and leaves timers stopped. A task cannot be restored after seven days.
+
 - Today and Upcoming show a three-hour daily capacity bar. Green shows free time, orange shows pending work and turquoise shows completed work. Prefer `estimatedMinutes`, otherwise round positive `timeTaken` milliseconds up to whole minutes. Hide the bar when no tasks have either value. Exclude overdue tasks.
 
 - Next.js App Router (`app/` directory)

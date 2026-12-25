@@ -651,7 +651,7 @@ function GoalDetail({ goalId, onBack, onChanged }) {
 			<ConfirmDialog
 				open={stepToDelete != null}
 				title={stepToDelete ? `Delete "${stepToDelete.name}"?` : ''}
-				message="This removes the step from the roadmap. Dated steps also leave the day lists."
+				message="This removes the step from the roadmap and day lists. You can restore it from the Recycle Bin for 7 days."
 				confirmLabel="Delete"
 				onConfirm={confirmDeleteStep}
 				onCancel={() => setStepToDelete(null)}

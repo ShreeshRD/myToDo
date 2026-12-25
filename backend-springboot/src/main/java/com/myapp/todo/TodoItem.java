@@ -16,7 +16,13 @@ import java.time.LocalDateTime;
 @Getter
 @Setter
 @Entity
+@org.hibernate.annotations.SQLRestriction("deleted_at_ms is null")
 public class TodoItem {
+    // Only the recycle and restore queries may change this marker.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "deleted_at_ms", updatable = false)
+    private Long deletedAtMs;
+
     @JsonFormat(pattern = "yyyy-MM-dd")
     @Convert(converter = LocalDateStringConverter.class)
     private LocalDate taskDate;

@@ -1,7 +1,7 @@
 'use client'
 
 import { FaRegCalendar, FaRegCalendarAlt } from "react-icons/fa";
-import { MdCalendarViewWeek } from "react-icons/md";
+import { MdCalendarViewWeek, MdOutlineDelete } from "react-icons/md";
 import AddIcon from "@mui/icons-material/Add";
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
@@ -135,6 +135,13 @@ function Sidebar({
           <li onClick={() => setViewPage('Scratchpad')} className={viewPage === 'Scratchpad' ? 'active' : ''}>
             <FaRegStickyNote />
             <span> Scratchpad</span>
+          </li>
+          <li className={viewPage === 'Recycle Bin' ? 'active' : ''}>
+            <button type="button" className="sidebar__nav-button" onClick={() => setViewPage('Recycle Bin')}
+              aria-current={viewPage === 'Recycle Bin' ? 'page' : undefined}>
+              <MdOutlineDelete />
+              <span>Recycle Bin</span>
+            </button>
           </li>
         </ul>
         <div className="sidebar__projects">

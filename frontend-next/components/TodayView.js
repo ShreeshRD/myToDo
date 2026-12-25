@@ -420,9 +420,12 @@ function TodayView() {
                         </div>
                         <button
                             className="todo_delete"
-                            onClick={(e) => {
+                            title="Move to Recycle Bin"
+                            aria-label={`Move ${task.name} to Recycle Bin`}
+                            onClick={async (e) => {
                                 e.stopPropagation();
-                                removeTask(task.id, task.taskDate);
+                                if (await removeTask(task.id, task.taskDate)) await stopStopwatch(task);
+                                else window.alert('Could not move task to the Recycle Bin. Please try again.');
                             }}
                         >
                             <DeleteIcon className="todo_delete_icon" />

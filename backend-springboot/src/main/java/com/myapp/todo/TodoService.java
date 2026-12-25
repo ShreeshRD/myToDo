@@ -133,8 +133,7 @@ public class TodoService {
             TodoItem.RepeatPattern repeatType, Integer repeatDuration, Integer priority, Boolean longTerm,
             Long goalId, Long skillId) {
         // Calculate next order for the task date
-        List<TodoItem> existingTasks = repository.findByTaskDate(taskDate);
-        int nextOrder = existingTasks.size() + 1;
+        int nextOrder = nextOrderFor(taskDate);
 
         // Create and populate the task
         TodoItem item = new TodoItem(taskDate, nextOrder, category, name);
@@ -321,7 +320,8 @@ public class TodoService {
     }
 
     private int nextOrderFor(LocalDate date) {
-        return repository.findByTaskDate(date).size() + 1;
+        return repository.findByTaskDate(date).stream().map(TodoItem::getDayOrder)
+                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).max().orElse(0) + 1;
     }
 
     /**
@@ -783,19 +783,14 @@ public class TodoService {
         }
     }
 
-    /**
-     * Delete-only: one transaction so a mid-cleanup failure rolls back the
-     * task delete and a retry can remove every child row.
-     */
+    /** Preserve the existing completion response while retaining the task and its children. */
     @Transactional
     public boolean deleteTask(Long id) {
         Optional<TodoItem> optItem = repository.findById(id);
         if (optItem.isPresent()) {
             TodoItem item = optItem.get();
-            repository.deleteById(id);
-            taskEventService.deleteForTask(id);
-            subtaskService.deleteForTask(id);
-            logger.info("Deleted task with id: {}", id);
+            repository.recycle(id, System.currentTimeMillis());
+            logger.info("Moved task {} to recycle bin", id);
             return item.isComplete();
         } else {
             logger.warn("Attempted to delete non-existent task with id: {}", id);

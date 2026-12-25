@@ -689,11 +689,46 @@ class TodoRestControllerIntegrationTest {
                         assertThat(count.getDone()).isEqualTo(1);
                 });
 
-                // Act - deleting the parent removes its checklist rows
+                // Deleting hides both the checklist and timeline until the task is restored.
                 restTemplate.delete(baseUrl + "/delete/" + taskId);
 
                 // Assert
                 assertThat(subtaskRepository.countByTaskId(taskId)).isZero();
+                assertThat(taskEventRepository.countByTaskId(taskId)).isZero();
+                var entries = restTemplate.getForObject(baseUrl + "/recycle-bin", RecycleBinService.Entry[].class);
+                var entry = Arrays.stream(entries).filter(e -> e.id() == taskId).findFirst().orElseThrow();
+                assertThat(entry.expiresAt() - entry.deletedAt()).isEqualTo(java.time.Duration.ofDays(7).toMillis());
+                String restore = baseUrl + "/recycle-bin/" + taskId + "/restore?deletedAt=";
+                assertThat(restTemplate.postForEntity(restore + (entry.deletedAt() - 1), null, Void.class)
+                                .getStatusCode()).isEqualTo(HttpStatus.GONE);
+                assertThat(restTemplate.postForEntity(restore + entry.deletedAt(), null, Void.class)
+                                .getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(repository.findById(taskId)).isPresent();
+                assertThat(subtaskRepository.countByTaskId(taskId)).isEqualTo(2);
+                assertThat(taskEventRepository.countByTaskId(taskId)).isPositive();
+                assertThat(restTemplate.postForEntity(restore + entry.deletedAt(), null, Void.class)
+                                .getStatusCode()).isEqualTo(HttpStatus.GONE);
+        }
+
+        @Test
+        void expireOnlyDeletedTasks(@Autowired RecycleBinService bin, @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc) {
+                Long id = createTask("Expired", "Work").getId();
+                Long recent = createTask("Recoverable", "Work").getId();
+                Long active = createTask("Active", "Work").getId();
+                subtaskRepository.save(new Subtask(id, "Checklist", 1));
+                restTemplate.delete(baseUrl + "/delete/" + id);
+                restTemplate.delete(baseUrl + "/delete/" + recent);
+                long deletedAt = System.currentTimeMillis() - RecycleBinService.RETENTION;
+                jdbc.update("update todo_item set deleted_at_ms = ? where id = ?", deletedAt, id);
+                assertThat(bin.list()).noneMatch(e -> e.id() == id);
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> bin.restore(id, deletedAt))
+                        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+                bin.purgeExpired();
+                assertThat(jdbc.queryForObject("select count(*) from todo_item where id = ?", Long.class, id)).isZero();
+                assertThat(jdbc.queryForObject("select count(*) from subtask where task_id = ?", Long.class, id)).isZero();
+                assertThat(jdbc.queryForObject("select count(*) from task_event where task_id = ?", Long.class, id)).isZero();
+                assertThat(bin.list()).anyMatch(e -> e.id() == recent);
+                assertThat(repository.findById(active)).isPresent();
         }
 
         @Test

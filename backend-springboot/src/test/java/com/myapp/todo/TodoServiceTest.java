@@ -329,8 +329,8 @@ class TodoServiceTest {
 
         // Assert
         assertFalse(result); // returns item.isComplete() which is false initially
-        verify(repository).deleteById(1L);
-        verify(subtaskService).deleteForTask(1L);
+        verify(repository).recycle(eq(1L), anyLong());
+        verify(subtaskService, never()).deleteForTask(1L);
     }
 
     @Test

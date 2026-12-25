@@ -75,6 +75,12 @@ class RequestQueue {
 
 const globalMutationQueue = new RequestQueue();
 
+export const listRecycledTasks = async () =>
+	(await axios.get(`${API_URL}/recycle-bin`)).data;
+
+export const restoreTask = (id, deletedAt) => globalMutationQueue.enqueue(() =>
+	axios.post(`${API_URL}/recycle-bin/${id}/restore`, null, { params: { deletedAt } }));
+
 /**
  * Updates a specific field of a task
  * @param {number} id - Task ID
