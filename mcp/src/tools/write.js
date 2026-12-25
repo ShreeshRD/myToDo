@@ -31,6 +31,13 @@ async function fetchTask(api, id) {
   }
 }
 
+function estimateValue(minutes) {
+  if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 2147483647) {
+    throw new ToolError("invalid_estimate", "estimated_minutes must be a positive 32-bit integer");
+  }
+  return String(minutes);
+}
+
 export async function createTask(args = {}, ctx) {
   const { api, today, week } = ctx;
   const name = (args.name ?? "").trim();
@@ -58,6 +65,9 @@ export async function createTask(args = {}, ctx) {
     params.goalId = args.goal_id;
   }
 
+  const extra = {};
+  if (args.estimated_minutes !== undefined) extra.estimatedMinutes = estimateValue(args.estimated_minutes);
+  if (args.description) extra.description = String(args.description);
   const result = await api.add(params);
 
   if (result?.status && String(result.status).startsWith("Error")) {
@@ -66,16 +76,14 @@ export async function createTask(args = {}, ctx) {
 
   let item = result.item;
   const warnings = [];
-  if (args.description != null && String(args.description) !== "") {
+  if (Object.keys(extra).length) {
     try {
-      const patched = await api.patch(item.id, { description: String(args.description) });
-      if (patched?.status && String(patched.status).startsWith("Error")) {
-        warnings.push("description_not_saved");
-      } else {
-        item = await api.getItem(item.id);
-      }
+      const patched = await api.patch(item.id, extra);
+      if (String(patched?.status).startsWith("Error")) throw new Error(patched.status);
+      item = patched?.item ?? await api.getItem(item.id);
     } catch {
-      warnings.push("description_not_saved");
+      if (extra.description) warnings.push("description_not_saved");
+      if (extra.estimatedMinutes) warnings.push("estimated_minutes_not_saved");
     }
   }
 
@@ -87,7 +95,7 @@ export async function createTask(args = {}, ctx) {
   });
 }
 
-const FIELD_ORDER = ["name", "date", "project", "priority", "long_term", "description", "goal_id"];
+const FIELD_ORDER = ["name", "date", "project", "priority", "long_term", "description", "goal_id", "estimated_minutes"];
 
 const FIELD_TO_BACKEND = {
   name: "taskName",
@@ -96,6 +104,7 @@ const FIELD_TO_BACKEND = {
   priority: "priority",
   long_term: "longTerm",
   description: "description",
+  estimated_minutes: "estimatedMinutes",
   goal_id: "goalId",
 };
 
@@ -125,6 +134,8 @@ export async function updateTask(args = {}, ctx) {
     } else if (field === "description") {
       // Empty string is dropped by buildUrl; send "null" so the backend clears it.
       value = value == null || String(value) === "" ? "null" : String(value);
+    } else if (field === "estimated_minutes") {
+      value = value === null ? "null" : estimateValue(value);
     } else if (field === "goal_id") {
       if (value == null) {
         value = "null";

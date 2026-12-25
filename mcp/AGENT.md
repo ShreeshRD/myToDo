@@ -10,6 +10,8 @@ All files under `mcp/`.
 
 ## Local Contracts
 
+- `create_task` and `update_task` accept `estimated_minutes` as a positive 32-bit integer. Pass `null` on update to clear it. Compact tasks omit unset estimates. Creation patches `estimatedMinutes` alongside notes after adding the task. If `estimated_minutes_not_saved` appears, update the returned task ID instead of creating another task.
+
 - Node 24 ESM JavaScript; no build step.
 - Stateless Streamable HTTP at `127.0.0.1:8765/mcp`.
 - Never access SQLite directly; all data goes through `TODO_API_URL`.

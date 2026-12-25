@@ -10,6 +10,8 @@ All files under `backend-springboot/`.
 
 ## Local Contracts
 
+- `TodoItem.estimatedMinutes` stores an optional positive integer, independent of tracked milliseconds. Update or patch `estimatedMinutes` with a whole number of minutes. Blank text, `"null"` and nonpositive integers clear it. Recurring tasks and deferred copies inherit the explicit estimate.
+
 - Java 21 required
 - Package root: `com.myapp.todo`
 - Controller → Service → Repository pattern

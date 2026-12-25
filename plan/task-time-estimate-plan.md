@@ -126,7 +126,7 @@ Bar math edge cases (unit-test the pure function):
 
 Verify: Upcoming multi-day columns each show a correct bar; Today shows one bar; tasks without estimates never move the bar; complete moves orange → turquoise; green shrinks as pending grows.
 
-### [ ] Step 4 — MCP parity
+### [x] Step 4 — MCP parity
 Files:
 - `mcp/src/tasks.js` — `compactTask`: `if (raw.estimatedMinutes != null) compact.estimated_minutes = raw.estimatedMinutes`
 - `mcp/src/tools/index.js` — `create_task` + `update_task` schemas: `estimated_minutes: z.number().int().positive().optional()` (update also allows `null` to clear — use `.nullish()` if the codebase already null-clears `goal_id` that way)
@@ -139,7 +139,9 @@ Files:
 
 Verify: `cd mcp && npm test`
 
-### [ ] Step 5 — Docs (DOX pass) + optional prod
+### [x] Step 5 — Docs (DOX pass) + optional prod
+
+Documentation verified. Optional production deployment was not requested or performed.
 Files:
 - `backend-springboot/AGENT.md` — Local Contracts: `estimatedMinutes` semantics, patch field, recurrence/push copy
 - `frontend-next/AGENT.md` — day capacity bar contract (3h, colors, fallback, where it renders)

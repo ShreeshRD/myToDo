@@ -10,6 +10,8 @@ All files under `frontend-next/`.
 
 ## Local Contracts
 
+- Today and Upcoming show a three-hour daily capacity bar. Green shows free time, orange shows pending work and turquoise shows completed work. Prefer `estimatedMinutes`, otherwise round positive `timeTaken` milliseconds up to whole minutes. Hide the bar when no tasks have either value. Exclude overdue tasks.
+
 - Next.js App Router (`app/` directory)
 - TypeScript for new files; JavaScript for existing
 - Context-based state management (`TaskContext`, `UIContext`, `StopwatchContext`)

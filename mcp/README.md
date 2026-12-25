@@ -79,8 +79,8 @@ console.log(JSON.parse(result.content[0].text));
 | `list_goals` | Goals and skills with progress; filter by `kind`/`status`. |
 | `list_subtasks` | Checklist rows for one task. |
 | `list_skill_occurrences` | Logged occurrences for one skill (newest first, capped). |
-| `create_task` | Create a non-recurring task on today or a future date. |
-| `update_task` | Update name/date/project/priority/long_term/description/goal_id by id. |
+| `create_task` | Create a non-recurring task today or later. Optionally set `estimated_minutes` to a positive whole number. |
+| `update_task` | Update name/date/project/priority/long_term/description/goal_id/estimated_minutes by id. Set `estimated_minutes` to `null` to clear it. |
 | `complete_task` | Mark complete; returns the backend-created next recurring instance when applicable. |
 | `uncomplete_task` | Mark incomplete and clear completion time. |
 | `push_task` | Complete now and create a deferred copy on a later date (required reason). |

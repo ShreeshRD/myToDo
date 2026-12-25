@@ -170,6 +170,7 @@ export function registerWriteTools(server, deps) {
         project: z.string().max(50).optional().describe("Project/category; default None"),
         priority: z.number().int().min(0).max(4).optional().describe("0-4; default 0"),
         long_term: z.boolean().optional().describe("Default false"),
+        estimated_minutes: z.number().int().positive().max(2147483647).optional(),
         goal_id: ID.optional().describe("Link to a goal; sets long_term true"),
         description: z.string().max(4000).optional().describe("Notes/body"),
       },
@@ -182,7 +183,7 @@ export function registerWriteTools(server, deps) {
     {
       title: "Update task",
       description:
-        "Update name, date, project, priority, long_term, description, or goal_id by id. goal_id null unlinks. Use complete_task to change completion.",
+        "Update name, date, project, priority, long_term, description, estimated_minutes or goal_id by id. Set estimated_minutes or goal_id to null to clear. Use complete_task to change completion.",
       inputSchema: {
         id: ID.describe("Task id"),
         name: z.string().min(1).max(200).optional(),
@@ -191,6 +192,7 @@ export function registerWriteTools(server, deps) {
         priority: z.number().int().min(0).max(4).optional(),
         long_term: z.boolean().optional(),
         description: z.string().max(4000).optional(),
+        estimated_minutes: z.number().int().positive().max(2147483647).nullish(),
         goal_id: ID.nullable().optional().describe("Goal id, or null to unlink"),
       },
     },
