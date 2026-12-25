@@ -17,6 +17,11 @@
     overflow: hidden;
 }
 
+// Day capacity bar spans above both Tasks and Schedule columns.
+.today-view > .day-cap-bar {
+    margin: 10px 20px 0;
+}
+
 .tasks-column {
     flex: 1;
     display: flex;

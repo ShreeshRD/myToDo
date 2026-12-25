@@ -13,7 +13,7 @@ export const useTasks = () => useContext(TaskContext);
 
 export const TaskProvider = ({ children }) => {
     const taskManagement = useTaskManagement();
-    const { darkMode } = useUI();
+    const { darkMode, theme } = useUI();
     const [selectedProjects, setSelectedProjects] = useState([]);
     const [showPopup, setShowPopup] = useState(false);
     const [popupDate, setPopupDate] = useState("");
@@ -129,7 +129,7 @@ export const TaskProvider = ({ children }) => {
     // If the open detail task is deleted, findTaskById returns null and the
     // drawer hides itself; detailTaskId is cleared the next time a task is opened.
 
-    const onPopupClose = async (taskID = -1, taskName = '', dateChoice, projectChoice = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, taskOrder = 0, assignedTime = null, inProgress = false, timeTaken = 0, longTerm = false, goalId = null) => {
+    const onPopupClose = async (taskID = -1, taskName = '', dateChoice, projectChoice = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, taskOrder = 0, assignedTime = null, inProgress = false, timeTaken = 0, longTerm = false, goalId = null, estimatedMinutes = null, skillId = null) => {
         const isEditing = taskID !== -1 && taskID !== "-1" && taskID !== null && taskID !== undefined;
 
         if (taskName.trim() !== '') {
@@ -137,7 +137,7 @@ export const TaskProvider = ({ children }) => {
                 // Update in place so the task keeps its ID. History, subtasks and
                 // push chains all depend on a stable identity.
                 try {
-                    await updateTaskFields(taskID, {
+                    const result = await updateTaskFields(taskID, {
                         taskName,
                         taskDate: dateChoice,
                         category: projectChoice,
@@ -147,19 +147,24 @@ export const TaskProvider = ({ children }) => {
                         dayOrder: String(taskOrder),
                         assignedTime: assignedTime || "null",
                         goalId: goalId == null ? "null" : String(goalId),
+                        estimatedMinutes: estimatedMinutes == null ? "null" : String(estimatedMinutes),
+                        skillId: skillId == null ? "null" : String(skillId),
                     });
+                    if (result?.status?.startsWith('Error')) throw new Error(result.status);
                     await taskManagement.fetchTasks();
                 } catch (err) {
                     console.error('updateTaskFields backend failed:', err);
-                    return;
+                    window.alert('Could not save changes. Please try again.');
+                    return false;
                 }
             } else {
                 let task;
                 try {
-                    task = await addTask(taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, goalId);
+                    task = await addTask(taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, goalId, estimatedMinutes, skillId);
                 } catch (err) {
                     console.error('addTask backend failed:', err);
-                    return;
+                    window.alert('Could not create task. Please try again.');
+                    return false;
                 }
 
                 if (assignedTime) {
@@ -308,12 +313,31 @@ export const TaskProvider = ({ children }) => {
             refreshSubtaskCounts,
             darkMode,
             selectedProjects,
+            setSelectedProjects,
             toggleProject,
             deleteTasksByCategory,
             clearCategoryForTasks,
             handleDragEnd // Override the one from taskManagement
         }}>
             {children}
+            {taskManagement.practiceRequest && <dialog ref={(node) => { if (node && !node.open) node.showModal(); }} onCancel={() => taskManagement.practiceRequest.resolve(null)} className={`practice-completion confirm-card ${theme}`} aria-label="Log practice">
+                <form onSubmit={(event) => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    taskManagement.practiceRequest.resolve({ practiceMinutes: data.get('minutes'), practiceRating: data.get('rating') });
+                }}>
+                    <h3 className="confirm-title">Log practice</h3>
+                    <p className="confirm-message">{taskManagement.practiceRequest.name}</p>
+                    <label>Duration (minutes) <input autoFocus name="minutes" type="number" min="1" step="1" required /></label>
+                    <fieldset><legend>Rating</legend><div className="practice-ratings">
+                        {[1, 2, 3, 4, 5].map(n => <label key={n}><input type="radio" name="rating" value={n} required /><span>{n}</span></label>)}
+                    </div></fieldset>
+                    <div className="confirm-actions">
+                        <button className="confirm-cancel" type="button" onClick={() => taskManagement.practiceRequest.resolve(null)}>Cancel</button>
+                        <button className="btn btn-primary" type="submit">Log and complete</button>
+                    </div>
+                </form>
+            </dialog>}
         </TaskContext.Provider>
     );
 };

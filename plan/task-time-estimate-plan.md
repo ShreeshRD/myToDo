@@ -79,7 +79,7 @@ Migration: SQLite + Hibernate `ddl-auto=update` adds the column. No Flyway. No b
 
 ## 3. Ordered steps (verify after each)
 
-### [ ] Step 1 — Backend: field + patch + inheritance
+### [x] Step 1 — Backend: field + patch + inheritance
 Files:
 - `backend-springboot/src/main/java/com/myapp/todo/TodoItem.java` — add `estimatedMinutes`
 - `backend-springboot/src/main/java/com/myapp/todo/TodoService.java`
@@ -91,7 +91,7 @@ Files:
 
 Verify: `cd backend-springboot && ./mvnw test`
 
-### [ ] Step 2 — Frontend: store estimate + popup/drawer editing
+### [x] Step 2 — Frontend: store estimate + popup/drawer editing
 Files:
 - `frontend-next/service.js` — `addTask` accepts optional `estimatedMinutes` (pass through to POST body if the create endpoint already takes a map; otherwise patch after create like `description` in MCP — prefer extending `addTask` + `TodoRestController.add` if it binds a body; if create is query-param only, patch after create)
 - `frontend-next/contexts/TaskContext.js` — `onPopupClose` (line ~132): accept `estimatedMinutes`, include in `updateTaskFields` on edit, and set on create when provided
@@ -104,7 +104,7 @@ Files:
 
 Verify: create/edit task with estimate; clear estimate; drawer shows fallback after Time me; `npm run test` if helpers are unit-tested.
 
-### [ ] Step 3 — Day capacity bar component + wire into Upcoming & Today
+### [x] Step 3 — Day capacity bar component + wire into Upcoming & Today
 Files:
 - New `frontend-next/components/DayCapacityBar.tsx`
   - Props: `tasks: Task[]`
@@ -126,7 +126,7 @@ Bar math edge cases (unit-test the pure function):
 
 Verify: Upcoming multi-day columns each show a correct bar; Today shows one bar; tasks without estimates never move the bar; complete moves orange → turquoise; green shrinks as pending grows.
 
-### [ ] Step 4 — MCP parity
+### [x] Step 4 — MCP parity
 Files:
 - `mcp/src/tasks.js` — `compactTask`: `if (raw.estimatedMinutes != null) compact.estimated_minutes = raw.estimatedMinutes`
 - `mcp/src/tools/index.js` — `create_task` + `update_task` schemas: `estimated_minutes: z.number().int().positive().optional()` (update also allows `null` to clear — use `.nullish()` if the codebase already null-clears `goal_id` that way)
@@ -139,7 +139,9 @@ Files:
 
 Verify: `cd mcp && npm test`
 
-### [ ] Step 5 — Docs (DOX pass) + optional prod
+### [x] Step 5 — Docs (DOX pass) + optional prod
+
+Documentation verified. Optional production deployment was not requested or performed.
 Files:
 - `backend-springboot/AGENT.md` — Local Contracts: `estimatedMinutes` semantics, patch field, recurrence/push copy
 - `frontend-next/AGENT.md` — day capacity bar contract (3h, colors, fallback, where it renders)

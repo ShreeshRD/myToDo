@@ -50,3 +50,9 @@ export const WEEKDAYS = [
   { day: 'Saturday', checked: false },
   { day: 'Sunday', checked: false }
 ];
+
+/**
+ * Daily free capacity for the day capacity bar, in minutes.
+ * Hard-coded in this pass — not user-configurable.
+ */
+export const DAY_FREE_MINUTES = 180;

@@ -2,7 +2,7 @@
 # Launch both dev servers: backend (Spring Boot) and frontend (Next.js).
 # The backend always runs the dev profile: port 8000 and the dev database
 # (backend-springboot/todo-dev.db). The prod port 5555 and the personal prod
-# database (todo-prod/todo.db) are only produced/used by update-prod.sh — dev
+# database are only produced/used by the production deployment scripts — dev
 # must never touch them, even if a config file was left dirty after a prod build.
 # Usage: ./dev.sh   (Ctrl+C stops everything)
 set -euo pipefail

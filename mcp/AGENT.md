@@ -10,6 +10,10 @@ All files under `mcp/`.
 
 ## Local Contracts
 
+- `complete_task` accepts `practice_minutes` and `practice_rating` (1–5) together for a skill task. Both are required without tracked time or an estimate.
+
+- `create_task` and `update_task` accept `estimated_minutes` as a positive 32-bit integer. Pass `null` on update to clear it. Compact tasks omit unset estimates. Creation patches `estimatedMinutes` alongside notes after adding the task. If `estimated_minutes_not_saved` appears, update the returned task ID instead of creating another task.
+
 - Node 24 ESM JavaScript; no build step.
 - Stateless Streamable HTTP at `127.0.0.1:8765/mcp`.
 - Never access SQLite directly; all data goes through `TODO_API_URL`.
@@ -23,7 +27,7 @@ All files under `mcp/`.
 - Goals/skills: `list_goals`, `create_goal`, `update_goal`, `delete_goal` (exact title required), `complete_goal` (`reopen=true` to reverse).
 - Roadmap: `add_roadmap_step` (omit `date` for backlog), `reorder_roadmap` (full ordered id list). Step rename/date/complete/delete use `update_task` / `complete_task` / `delete_task`.
 - Subtasks: `list_subtasks`, `add_subtask`, `update_subtask`, `delete_subtask` — checklist rows only, never day-list tasks.
-- Skills: `log_skill_occurrence` (duration_minutes > 0 and rating 1–5 required), `list_skill_occurrences`, `update_skill_occurrence`, `delete_skill_occurrence`. Skills are `kind=SKILL` goals; never link them to tasks.
+- Skills: `log_skill_occurrence` (duration_minutes > 0 and rating 1–5 required), `list_skill_occurrences`, `update_skill_occurrence`, `delete_skill_occurrence`. The task tools' `goal_id` accepts `kind=GOAL` records.
 - Never trust the `/todo/delete/{id}` boolean; verify by re-fetching.
 
 ## Work Guidance

@@ -14,6 +14,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,6 +49,9 @@ class TodoRestControllerIntegrationTest {
 
         @Autowired
         private SubtaskRepository subtaskRepository;
+
+        @Autowired
+        private GoalRepository goalRepository;
 
         private String baseUrl;
 
@@ -110,6 +114,39 @@ class TodoRestControllerIntegrationTest {
                 assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
                 assertThat(response.getBody()).isNotNull();
                 assertThat(response.getBody()).hasSize(2);
+        }
+
+        @Test
+        void testTaskSkillCanBeCreatedChangedAndCleared() {
+                Goal skill = new Goal("Practice");
+                skill.setKind(Goal.Kind.SKILL);
+                Long skillId = goalRepository.save(skill).getId();
+                try {
+                        java.net.URI url = UriComponentsBuilder.fromUriString(baseUrl + "/add")
+                                        .queryParam("name", "Practice task")
+                                        .queryParam("category", "None")
+                                        .queryParam("taskDate", LocalDate.now())
+                                        .queryParam("skillId", skillId)
+                                        .build().toUri();
+                        ResponseEntity<TodoOperationResult> response = restTemplate.postForEntity(
+                                        url, null, TodoOperationResult.class);
+                        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+                        TodoItem task = Objects.requireNonNull(response.getBody()).getItem();
+                        assertThat(task.getSkillId()).isEqualTo(skillId);
+                        assertThat(task.isLongTerm()).isFalse();
+
+                        String patchUrl = baseUrl + "/patch/" + task.getId();
+                        restTemplate.postForObject(patchUrl, Map.of("skillId", "null"), TodoOperationResult.class);
+                        assertThat(repository.findById(task.getId()).orElseThrow().getSkillId()).isNull();
+
+                        restTemplate.postForObject(patchUrl, Map.of("skillId", skillId.toString()), TodoOperationResult.class);
+                        assertThat(repository.findById(task.getId()).orElseThrow().getSkillId()).isEqualTo(skillId);
+
+                        restTemplate.delete(baseUrl + "/goals/" + skillId);
+                        assertThat(repository.findById(task.getId()).orElseThrow().getSkillId()).isNull();
+                } finally {
+                        goalRepository.deleteById(skillId);
+                }
         }
 
         @Test
@@ -734,6 +771,61 @@ class TodoRestControllerIntegrationTest {
 
         @Test
         @Order(22)
+        @DisplayName("Completing under a new skill preserves the original practice history")
+        void practiceOwnership(@Autowired TodoItemRepository tasks, @Autowired TodoService service,
+                               @Autowired SkillOccurrenceRepository history, @Autowired GoalRepository goals) {
+                Goal skill = new Goal("Second skill");
+                skill.setKind(Goal.Kind.SKILL);
+                Long skillId = goals.save(skill).getId();
+                Long prior = history.save(new SkillOccurrence(99999L, LocalDate.now(), 20, 5)).getId();
+                TodoItem task = createTask("Practice", "Work");
+                task.setPracticeOccurrenceId(prior);
+                tasks.save(task);
+                service.patchTask(task.getId(), java.util.Map.of("skillId", skillId.toString(), "complete", "true",
+                                "practiceMinutes", "30", "practiceRating", "4"));
+                Long current = tasks.findById(task.getId()).orElseThrow().getPracticeOccurrenceId();
+                assertThat(current).isNotNull().isNotEqualTo(prior);
+                assertThat(history.findById(current).orElseThrow().getGoalId()).isEqualTo(skillId);
+                assertThat(history.findById(prior).orElseThrow().getGoalId()).isEqualTo(99999L);
+        }
+
+        @Test
+        @DisplayName("A stale group drag cannot move another browser's new member")
+        void staleGroupMove(@Autowired UpcomingService upcoming, @Autowired TodoItemRepository tasks) {
+                var date = LocalDate.now();
+                var first = new TodoItem(date, 1, "Work", "First");
+                var second = new TodoItem(date, 2, "Work", "Second");
+                first.setUpcomingGroup("shared");
+                second.setUpcomingGroup("shared");
+                Long id = tasks.save(first).getId();
+                Long other = tasks.save(second).getId();
+                var move = new UpcomingService.Move(id, date, date.plusDays(1), "shared", true, false,
+                                null, null, java.util.List.of(id));
+                org.assertj.core.api.Assertions.assertThatThrownBy(() -> upcoming.move(move))
+                                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+                assertThat(tasks.findById(other).orElseThrow().getTaskDate()).isEqualTo(date);
+        }
+
+        @Test
+        @DisplayName("Upcoming moves protect deferred copies on reopen")
+        void movedCopySurvives(@Autowired UpcomingService upcoming, @Autowired TodoItemRepository tasks,
+                               @Autowired TodoService service, @Autowired TaskEventService events) {
+                TodoItem original = createTask("Reopen after move", "Work");
+                original.setComplete(true);
+                tasks.save(original);
+                var date = java.time.LocalDate.now().plusDays(1);
+                TodoItem copy = new TodoItem(date, 1, "Work", "Deferred");
+                copy.setPushedFromId(original.getId());
+                Long id = tasks.save(copy).getId();
+                upcoming.move(new UpcomingService.Move(id, date, date.plusDays(1), null, false, false, null, null, null));
+                assertThat(events.countActivity(id)).isPositive();
+                events.deleteForTask(id);
+                service.updateTaskField(original.getId(), "complete", "false");
+                assertThat(tasks.findById(original.getId()).orElseThrow().isComplete()).isFalse();
+                assertThat(tasks.findById(id).orElseThrow().getTaskDate()).isEqualTo(date.plusDays(1));
+        }
+
+        @Test
         @DisplayName("POST /todo/update - uncompleting a pushed task deletes an untouched clone")
         void testUncompletePushedTaskDeletesUntouchedClone() {
                 // Arrange
@@ -840,6 +932,51 @@ class TodoRestControllerIntegrationTest {
 
                 // Assert
                 assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        }
+
+        @Test
+        @Order(25)
+        @DisplayName("POST /todo/patch/{id} - estimatedMinutes set, timeline, then clear")
+        void testPatchEstimatedMinutes() {
+                // Arrange
+                TodoItem createdTask = createTask("Estimated", "Work");
+                Long taskId = createdTask.getId();
+
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.APPLICATION_JSON);
+
+                java.util.Map<String, String> setFields = new java.util.LinkedHashMap<>();
+                setFields.put("estimatedMinutes", "45");
+
+                // Act
+                ResponseEntity<TodoOperationResult> setResponse = restTemplate.postForEntity(
+                                baseUrl + "/patch/" + taskId,
+                                new HttpEntity<>(setFields, headers), TodoOperationResult.class);
+
+                // Assert - set
+                assertThat(setResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(setResponse.getBody()).isNotNull();
+                assertThat(setResponse.getBody().getItem().getEstimatedMinutes()).isEqualTo(45);
+
+                // Estimate edit appears on the activity timeline.
+                ResponseEntity<List<TaskEvent>> eventsResponse = restTemplate.exchange(
+                                baseUrl + "/events/" + taskId, HttpMethod.GET, null,
+                                new ParameterizedTypeReference<List<TaskEvent>>() {
+                                });
+                assertThat(eventsResponse.getBody()).anyMatch(e -> e.getDetail() != null
+                                && e.getDetail().contains("estimate"));
+
+                // Act - clear
+                java.util.Map<String, String> clearFields = new java.util.LinkedHashMap<>();
+                clearFields.put("estimatedMinutes", "null");
+                ResponseEntity<TodoOperationResult> clearResponse = restTemplate.postForEntity(
+                                baseUrl + "/patch/" + taskId,
+                                new HttpEntity<>(clearFields, headers), TodoOperationResult.class);
+
+                // Assert - clear
+                assertThat(clearResponse.getStatusCode()).isEqualTo(HttpStatus.OK);
+                assertThat(clearResponse.getBody()).isNotNull();
+                assertThat(clearResponse.getBody().getItem().getEstimatedMinutes()).isNull();
         }
 
         /**

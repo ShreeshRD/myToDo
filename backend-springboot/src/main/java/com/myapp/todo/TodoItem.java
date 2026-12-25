@@ -21,10 +21,17 @@ public class TodoItem {
     @Convert(converter = LocalDateStringConverter.class)
     private LocalDate taskDate;
     private Integer dayOrder;
+    // A visual group has no title or independent completion state.
+    private String upcomingGroup;
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;
     private String category;
+    // Nullable for existing SQLite rows. These markers are managed by the server.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Boolean archivedProject;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Boolean movedInUpcoming;
     private String name;
     private boolean complete;
     private RepeatPattern repeatType;
@@ -86,6 +93,7 @@ public class TodoItem {
     }
 
     public void setCategory(String category) {
+        if (!java.util.Objects.equals(this.category, category)) archivedProject = null;
         this.category = category;
     }
 
@@ -188,10 +196,19 @@ public class TodoItem {
      */
     private Long goalId;
 
+    private Long skillId;
+    private Long practiceOccurrenceId;
+
     /**
      * Position within a goal's roadmap (null = not a step). A step with a null
      * {@link #taskDate} is backlog and never appears in day lists; a dated step
      * is a normal day-to-day task. Push moves this field to the clone.
      */
     private Integer roadmapOrder;
+
+    /**
+     * Explicit planned duration in minutes (null = no explicit estimate; the UI
+     * then falls back to {@link #timeTaken}). Never stores milliseconds.
+     */
+    private Integer estimatedMinutes;
 }

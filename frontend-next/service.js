@@ -2,6 +2,15 @@ import axios from "axios";
 
 const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
 
+export const initializeProjectList = async (names) =>
+	(await axios.post(`${API_URL}/project-list/initialize`, names)).data;
+
+export const renameProject = async (oldName, newName) =>
+	(await axios.put(`${API_URL}/project-list/rename`, { oldName, newName })).data;
+
+export const saveProjectList = async (previous, names, remove, deleteIncomplete) =>
+	(await axios.put(`${API_URL}/project-list`, { previous, names, remove, deleteIncomplete })).data;
+
 /**
  * Fetches all tasks from the backend
  * @param {string} more - Additional query parameters
@@ -141,10 +150,15 @@ export const pushTask = async (id, reason, date) => {
  * @param {number} priority - Task priority (0-4)
  * @param {string} repeatType - Repeat pattern type
  * @param {number} repeatDuration - Repeat duration value
+ * @param {boolean} longTerm - Whether the task is long-term
+ * @param {number|null} goalId - Linked goal id
+ * @param {number|null} estimatedMinutes - Explicit estimate in minutes (set via a
+ *   follow-up patch because /todo/add is query-param only)
+ * @param {number|null} skillId - Linked skill id
  * @returns {Promise<Object>} Created task item
  * @throws {Error} If the creation fails
  */
-export const addTask = async (task, tdate, category = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, longTerm = false, goalId = null) => {
+export const addTask = async (task, tdate, category = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, longTerm = false, goalId = null, estimatedMinutes = null, skillId = null) => {
 	return globalMutationQueue.enqueue(async () => {
 		try {
 			const params = {
@@ -159,8 +173,25 @@ export const addTask = async (task, tdate, category = "None", priority = 0, repe
 			if (goalId != null) {
 				params.goalId = goalId;
 			}
+			if (skillId != null) {
+				params.skillId = skillId;
+			}
 			const response = await axios.post(`${API_URL}/add`, null, { params });
-			return response.data.item;
+			let item = response.data.item;
+			// Same queue slot as the create so no other mutation can interleave.
+			// Raw axios here (not updateTaskFields) to avoid re-entering the queue.
+			if (estimatedMinutes != null && estimatedMinutes > 0) {
+				try {
+					const patch = await axios.post(`${API_URL}/patch/${item.id}`, {
+						estimatedMinutes: String(estimatedMinutes),
+					});
+					if (patch.data.status?.startsWith('Error')) throw new Error(patch.data.status);
+					item = patch.data.item ?? item;
+				} catch {
+					window.alert('Task created. Check the estimate before editing it again.');
+				}
+			}
+			return item;
 		} catch (error) {
 			console.error('Error adding task:', error);
 			throw error;
@@ -572,7 +603,7 @@ export const deleteSkillOccurrence = async (id) => {
  */
 export const getScratchpad = async () => {
 	try {
-		const response = await axios.get(`${API_URL}/scratchpad`);
+		const response = await axios.get(`${API_URL}/scratchpad/pages`);
 		return response.data;
 	} catch (error) {
 		console.error('Error fetching scratchpad:', error);
@@ -582,19 +613,21 @@ export const getScratchpad = async () => {
 
 /**
  * Saves the scratchpad content
- * @param {string} content - JSON string of blocks
- * @returns {Promise<Object>} Saved scratchpad object
+ * Reject stale writes instead of overwriting another tab.
  */
-export const saveScratchpad = async (content) => {
-	try {
-		const response = await axios.post(`${API_URL}/scratchpad`, content, {
-			headers: {
-				'Content-Type': 'text/plain'
-			}
-		});
-		return response.data;
-	} catch (error) {
-		console.error('Error saving scratchpad:', error);
-		throw error;
-	}
+export const saveScratchpad = async (content, previous) => {
+    const response = await axios.post(`${API_URL}/scratchpad/pages`, { content, previous });
+    return response.data;
 };
+
+export const suggestIdeas = async (projects, ideas) =>
+    (await axios.post(`${API_URL}/scratchpad/suggest`, { projects, ideas }, { timeout: 65000 })).data;
+
+export const approveIdeas = async (previous, choices) =>
+    (await axios.post(`${API_URL}/scratchpad/approve`, { previous, choices })).data;
+
+export const moveUpcoming = move => axios.post(`${API_URL}/upcoming/move`, move);
+
+export const getTaskForCopy = async id => (await axios.get(`${API_URL}/item/${id}`)).data;
+
+export const ungroupUpcoming = (date, group) => axios.post(`${API_URL}/upcoming/ungroup`, {date, group});

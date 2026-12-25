@@ -1,3 +1,4 @@
+import CopyTask from './CopyTask';
 import React, { useEffect, useRef } from 'react';
 import '../styles/CustomContextMenu.css';
 
@@ -13,12 +14,12 @@ const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleL
 
         if (visible) {
             document.addEventListener('mousedown', handleClickOutside);
-            document.addEventListener('scroll', onClose, true); // Close on scroll
+            document.addEventListener('scroll', handleClickOutside, true); // Close on scroll
         }
 
         return () => {
             document.removeEventListener('mousedown', handleClickOutside);
-            document.removeEventListener('scroll', onClose, true);
+            document.removeEventListener('scroll', handleClickOutside, true);
         };
     }, [visible, onClose]);
 
@@ -26,12 +27,14 @@ const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleL
 
     // Adjust position if menu goes off screen (basic implementation)
     const style = {
-        top: y,
-        left: x,
+        top: Math.max(4, Math.min(y, window.innerHeight - 252)),
+        left: Math.max(4, Math.min(x, window.innerWidth - 162)),
     };
 
     return (
         <div ref={menuRef} className="custom-context-menu" style={style}>
+            <CopyTask key={task.id} id={task.id} menu onClose={onClose} />
+            {!task.complete && <>
             <div className="menu-item" onClick={onMarkInProgress}>
                 {task.inProgress ? 'Unmark In Progress' : 'Mark In Progress'}
             </div>
@@ -46,6 +49,7 @@ const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleL
                     Push…
                 </div>
             )}
+            </>}
             <div className="menu-item" onClick={onEdit}>
                 Edit
             </div>

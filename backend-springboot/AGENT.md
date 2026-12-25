@@ -10,13 +10,16 @@ All files under `backend-springboot/`.
 
 ## Local Contracts
 
+- `TodoItem.estimatedMinutes` stores an optional positive integer, independent of tracked milliseconds. Update or patch `estimatedMinutes` with a whole number of minutes. Blank text, `"null"` and nonpositive integers clear it. Recurring tasks and deferred copies inherit the explicit estimate.
+
 - Java 21 required
 - Package root: `com.myapp.todo`
 - Controller → Service → Repository pattern
-- JPA entities map to the SQLite database configured in `application.properties` (`todo-dev.db` for dev, `todo.db` for prod)
+- JPA entities map to SQLite (`todo-dev.db` for dev; `/run/media/arch/HDD/My Docs/todo.db` on Linux or `D:/My Docs/todo.db` on Windows for prod). Override `todo.prod.database` when needed.
 - REST endpoints serve the frontend via JSON
 - Cross-origin requests from frontend are configured in `WebConfig`
 - Query endpoints: `/todo/query`, `/todo/count`, `/todo/item/{id}`, `/todo/projects`
+- The ordered sidebar project list is stored separately in `ProjectList`: `POST /todo/project-list/initialize` imports a browser list only if no database list exists; `PUT /todo/project-list` checks the previous ordered names before adding or reordering. Removal uses `remove` and `deleteIncomplete` in the same transaction as task changes.
 - Multi-field task edits use `POST /todo/patch/{id}` (JSON map) so a task keeps its ID; the single-field `/todo/update` remains for simple mutations
 - Embedded checklists use `Subtask` (`taskId`, `title`, `done`, `sortOrder`): `GET/POST /todo/subtasks/{taskId}`, `PATCH/DELETE /todo/subtasks/item/{id}`, `POST /todo/subtasks/{taskId}/reorder`, `GET /todo/subtasks/counts/all` for task-row badges
 - Push ("not in my hands") uses `POST /todo/push?id=&reason=&date=`: atomically claims completion via `markCompleteIfOpen` (only one concurrent push wins), records a `PUSHED` event, and creates a deferred clone on `date` (default `+1` day) carrying `category`, `name`, `priority`, `longTerm`, `description`, repeat settings and only unchecked subtasks. Both rows share `chainRootId`; the clone has `pushedFromId` and both keep `pushCount`. On any failure after the claim, the original is restored to open (and the clone removed if created) so the client can retry. Push never creates a recurrence occurrence — the clone is the next occurrence
@@ -28,7 +31,7 @@ All files under `backend-springboot/`.
 - Query filtering is in-memory in `TodoService`; acceptable for the current dataset size. Unbounded `/todo/query` sorts with a null-safe date comparator (undated backlog first on asc) so mixed dated/undated rows cannot NPE
 - Timeline `TaskEvent` writes are best-effort on add/patch/push: a failed event row never fails the committed mutation or skips recurrence/cleanup
 - Do not wrap `save(...)` of a new entity in an outer `@Transactional` when the method also reads first: SQLite then holds a read lock while Hibernate's table-sequence generator commits on a second connection, which fails with `SQLITE_BUSY`. Keep `@Transactional` for delete-only methods (`TodoService.deleteTask`, `SubtaskService`, `TaskEventService`, `GoalService.complete`)
-- Goals/skills: `Goal` entity (`kind` `GOAL|SKILL`, `mode` `METRIC|ROADMAP|REPS`). REST under `/todo/goals` (CRUD, complete/reopen, linked tasks, roadmap steps/reorder). Linking a task via `goalId` forces `longTerm=true` (enforced after every patch regardless of field order). Skills (`kind=SKILL`) reject task linking and roadmap steps. Deleting a goal unlinks tasks (keeps `longTerm`) and, for skills, deletes all `SkillOccurrence` rows
+- Goals/skills: `Goal` entity (`kind` `GOAL|SKILL`, `mode` `METRIC|ROADMAP|REPS`). REST under `/todo/goals` (CRUD, complete/reopen, linked goal tasks, roadmap steps/reorder). Linking a task via `goalId` forces `longTerm=true` after every patch regardless of field order. The independent optional `skillId` links a task to a skill and carries forward on push and recurrence. Completing an open skill-linked task records practice atomically using tracked milliseconds, estimated minutes or the submitted practiceMinutes and practiceRating. Automatic entries have an optional rating. Skills reject roadmap steps. Deletion clears task links and the deleted skill's `SkillOccurrence` rows
 - Roadmap steps are goal-linked tasks with `roadmapOrder`; undated incomplete steps are a hidden draft outside `ROADMAP` mode and are deleted when a non-roadmap goal completes. `reorderRoadmap` validates the full id set (no duplicates, no foreign ids) before writing any order
 - Skills: `SkillOccurrence` (`goalId`, `date`, `durationMinutes` 1–5 rating required). REST: `GET/POST /todo/skills/{skillId}/occurrences`, `PATCH/DELETE /todo/skills/occurrences/{id}`. Occurrences never become tasks and never feed the global heatmap. `GoalView.occurrenceCount` is populated only for `kind=SKILL`
 - Activity timeline: `TaskEvent` via `GET /todo/events/{taskId}` (created/completed/uncompleted/pushed/edited)

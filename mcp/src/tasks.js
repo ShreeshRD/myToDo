@@ -52,6 +52,8 @@ export function compactTask(raw, today, { includeDescription = false } = {}) {
   if (raw.pushedFromId != null) {
     compact.pushed_from = raw.pushedFromId;
   }
+  if (raw.estimatedMinutes != null) compact.estimated_minutes = raw.estimatedMinutes;
+  if (raw.skillId != null) compact.skill_id = raw.skillId;
   if (raw.goalId != null) {
     compact.goal_id = raw.goalId;
   }

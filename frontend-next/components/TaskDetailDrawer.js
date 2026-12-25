@@ -1,5 +1,6 @@
 'use client';
 
+import CopyTask from './CopyTask';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dayjs from 'dayjs';
@@ -7,6 +8,7 @@ import { useTasks } from '../contexts/TaskContext';
 import { useUI } from '../contexts/UIContext';
 import { getTaskEvents, getSubtasks, addSubtask, updateSubtask, reorderSubtasks, deleteSubtask } from '../service';
 import { formatTimeTaken } from '../lib/dateHelpers';
+import { effectiveEstimateMinutes, formatMinutes } from '../lib/taskHelpers';
 import '../styles/TaskDetailDrawer.css';
 
 const EVENT_LABELS = {
@@ -99,7 +101,7 @@ function TaskEventTimeline({ task }) {
             });
         return () => { cancelled = true; };
     }, [task?.id, task?.complete, task?.completedAt, task?.description,
-        task?.name, task?.category, task?.taskDate]);
+        task?.name, task?.category, task?.taskDate, task?.estimatedMinutes]);
 
     // Ignore a previous task's timeline while the new one loads.
     if (!task || state.taskId !== task.id) {
@@ -371,11 +373,43 @@ function TaskDetailDrawer() {
 
     if (!task || showPopup || typeof document === 'undefined') return null;
 
+    const effectiveEstimate = effectiveEstimateMinutes(task);
+    // Offer to promote tracked time into the explicit estimate only while
+    // no explicit estimate is set (fallback is already displayed either way).
+    const canUseTrackedAsEstimate = task.timeTaken > 0 && !(task.estimatedMinutes > 0);
+
+    const useTrackedAsEstimate = async () => {
+        const minutes = Math.ceil(task.timeTaken / 60000);
+        if (minutes > 0) {
+            const saved = await updateTask(task.id, 'estimatedMinutes', minutes, task.taskDate);
+            if (saved?.failed) window.alert('Estimate was not saved. Please try again.');
+        }
+    };
+
     const metaRows = [
         task.category && task.category !== 'None' ? { label: 'Project', value: `#${task.category}` } : null,
         { label: 'Scheduled', value: task.taskDate ? dayjs(task.taskDate).format('ddd D MMM YYYY') : '—' },
         task.assignedTime && task.assignedTime !== 'null'
             ? { label: 'Time', value: dayjs(`2000-01-01T${task.assignedTime}`).format('h:mm A') }
+            : null,
+        effectiveEstimate != null
+            ? {
+                label: 'Estimate',
+                value: (
+                    <span className="drawer-estimate">
+                        <span>{formatMinutes(effectiveEstimate)}</span>
+                        {canUseTrackedAsEstimate && (
+                            <button
+                                type="button"
+                                className="drawer-use-estimate"
+                                onClick={useTrackedAsEstimate}
+                            >
+                                Use as estimate
+                            </button>
+                        )}
+                    </span>
+                ),
+            }
             : null,
         task.createdAt
             ? { label: 'Created', value: dayjs(task.createdAt).format('D MMM YYYY, h:mm A') }
@@ -395,68 +429,65 @@ function TaskDetailDrawer() {
     // Portal to body so the drawer (and its backdrop blur) sit outside
     // .app-container — nested stacking contexts can break backdrop-filter.
     return createPortal(
-        <>
-            {/* Blur veil: only under the panel, so calendar text behind goes soft */}
-            <div className={`task-drawer-veil ${theme}`} aria-hidden="true" />
-            <aside
-                ref={drawerRef}
-                className={`task-detail-drawer ${theme}`}
-                aria-label="Task details"
-            >
-                <div className="drawer-header">
-                    <h2 className={task.complete ? 'strikethrough' : ''}>{task.name}</h2>
-                    <button className="drawer-close" onClick={closeDetail} aria-label="Close details">×</button>
-                </div>
+        <aside
+            ref={drawerRef}
+            className={`task-detail-drawer ${theme}`}
+            aria-label="Task details"
+        >
+            <div className="drawer-header">
+                <h2 className={task.complete ? 'strikethrough' : ''}>{task.name}</h2>
+                <button className="drawer-close" onClick={closeDetail} aria-label="Close details">×</button>
+            </div>
 
-                <div className="drawer-actions">
+            <div className="drawer-actions" style={{flexWrap: "wrap"}}>
+                <CopyTask key={task.id} id={task.id} />
+                <button
+                    type="button"
+                    className="drawer-edit"
+                    onClick={() => callPopup(task.taskDate, task)}
+                >
+                    Edit…
+                </button>
+                {!task.complete && (
                     <button
                         type="button"
-                        className="drawer-edit"
-                        onClick={() => callPopup(task.taskDate, task)}
+                        className="drawer-push"
+                        onClick={() => openPush(task)}
                     >
-                        Edit…
+                        Push to another day…
                     </button>
-                    {!task.complete && (
-                        <button
-                            type="button"
-                            className="drawer-push"
-                            onClick={() => openPush(task)}
-                        >
-                            Push to another day…
-                        </button>
-                    )}
-                </div>
+                )}
+            </div>
 
-                <div className="drawer-body">
-                    <section className="drawer-section">
-                        <h3>Notes</h3>
-                        <DescriptionEditor key={task.id} task={task} updateTask={updateTask} />
-                    </section>
+            <div className="drawer-body">
+                <section className="drawer-section">
+                    <h3>Notes</h3>
+                    <DescriptionEditor key={task.id} task={task} updateTask={updateTask} />
+                </section>
 
-                    <section className="drawer-section">
-                        <h3>Checklist</h3>
-                        <TaskChecklist task={task} refreshSubtaskCounts={refreshSubtaskCounts} />
-                    </section>
+                <section className="drawer-section">
+                    <h3>Checklist</h3>
+                    <TaskChecklist task={task} refreshSubtaskCounts={refreshSubtaskCounts} />
+                </section>
 
-                    <section className="drawer-section">
-                        <h3>Details</h3>
-                        <dl className="drawer-meta">
-                            {metaRows.map(({ label, value }) => (
-                                <div key={label} className="drawer-meta-row">
-                                    <dt>{label}</dt>
-                                    <dd>{value}</dd>
-                                </div>
-                            ))}
-                        </dl>
-                    </section>
+                <section className="drawer-section">
+                    <h3>Details</h3>
+                    <dl className="drawer-meta">
+                        {metaRows.map(({ label, value }) => (
+                            <div key={label} className="drawer-meta-row">
+                                <dt>{label}</dt>
+                                <dd>{value}</dd>
+                            </div>
+                        ))}
+                    </dl>
+                </section>
 
-                    <section className="drawer-section">
-                        <h3>Activity</h3>
-                        <TaskEventTimeline task={task} />
-                    </section>
-                </div>
-            </aside>
-        </>,
+                <section className="drawer-section">
+                    <h3>Activity</h3>
+                    <TaskEventTimeline task={task} />
+                </section>
+            </div>
+        </aside>,
         document.body
     );
 }

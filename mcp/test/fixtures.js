@@ -284,6 +284,9 @@ export class FakeApi {
       case "description":
         task.description = value === "null" ? null : value;
         break;
+      case "estimatedMinutes":
+        task.estimatedMinutes = value === "null" ? null : Number(value);
+        break;
       case "goalId":
         task.goalId = value === "null" || value === "" ? null : Number(value);
         if (task.goalId != null) task.longTerm = true;
@@ -329,6 +332,7 @@ export class FakeApi {
       id: this._nextId++,
       taskDate: nextDate,
       dayOrder: this.tasks.filter((t) => t.taskDate === nextDate).length + 1,
+      estimatedMinutes: source.estimatedMinutes,
       category: source.category,
       name: source.name,
       complete: false,
@@ -360,6 +364,7 @@ export class FakeApi {
       id: this._nextId++,
       taskDate: target,
       dayOrder: 1,
+      estimatedMinutes: original.estimatedMinutes,
       category: original.category,
       name: original.name,
       complete: false,
@@ -393,6 +398,10 @@ export class FakeApi {
     this._record("patch", { id, fields });
     const task = this.tasks.find((t) => t.id === id);
     if (!task) return { status: "Error: Item not found", item: null };
+    if (fields.complete === "true") return this.update(id, "complete", "true");
+    if (fields.estimatedMinutes !== undefined) {
+      task.estimatedMinutes = fields.estimatedMinutes === "null" ? null : Number(fields.estimatedMinutes);
+    }
     if (fields.description !== undefined) {
       task.description = fields.description === "null" ? null : fields.description;
     }

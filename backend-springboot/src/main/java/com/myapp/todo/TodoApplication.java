@@ -2,12 +2,18 @@ package com.myapp.todo;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import java.util.Locale;
+import java.util.Map;
 
 @SpringBootApplication
 public class TodoApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(TodoApplication.class, args);
+		String database = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")
+				? "D:/My Docs/todo.db" : "/run/media/arch/HDD/My Docs/todo.db";
+		SpringApplication application = new SpringApplication(TodoApplication.class);
+		application.setDefaultProperties(Map.of("todo.prod.database", database));
+		application.run(args);
 	}
 
 }

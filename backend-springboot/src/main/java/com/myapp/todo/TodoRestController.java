@@ -23,6 +23,18 @@ public class TodoRestController {
     @Autowired
     private TodoService todoService;
 
+    @Autowired private UpcomingService upcoming;
+
+    @PostMapping("/upcoming/ungroup")
+    public void ungroupUpcoming(@RequestBody UpcomingService.Ungroup request) {
+        upcoming.ungroup(request);
+    }
+
+    @PostMapping("/upcoming/move")
+    public void moveUpcoming(@RequestBody UpcomingService.Move move) {
+        upcoming.move(move);
+    }
+
     @GetMapping("/allbydate")
     public @ResponseBody GroupedTodoItems getAllByDate() {
         return todoService.getGroupedByDate();
@@ -42,9 +54,10 @@ public class TodoRestController {
             @RequestParam(required = false) Integer repeatDuration,
             @RequestParam(required = false) Integer priority,
             @RequestParam(required = false) Boolean longTerm,
-            @RequestParam(required = false) Long goalId) {
+            @RequestParam(required = false) Long goalId,
+            @RequestParam(required = false) Long skillId) {
 
-        return todoService.addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId);
+        return todoService.addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId, skillId);
     }
 
     @PostMapping("/update")

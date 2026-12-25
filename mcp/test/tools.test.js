@@ -294,6 +294,30 @@ test("createTaskValid", async () => {
   assert.equal(result.task.project, "Personal");
 });
 
+test("estimates survive creation, edits and clearing", async () => {
+  const ctx = makeCtx(new FakeApi({}));
+  const { task } = parseResult(await createTask({ name: "Read", estimated_minutes: 30, description: "Notes" }, ctx));
+  assert.equal(task.estimated_minutes, 30);
+  assert.equal(task.description, "Notes");
+  const edit = estimated_minutes => updateTask({ id: task.id, estimated_minutes }, ctx);
+  assert.equal(parseResult(await edit(45)).task.estimated_minutes, 45);
+  assert.equal("estimated_minutes" in parseResult(await edit(null)).task, false);
+  for (const value of [0, -1, 1.5, 2147483648]) {
+    await assert.rejects(edit(value), { code: "invalid_estimate" });
+    await assert.rejects(createTask({ name: "Bad", estimated_minutes: value }, ctx), { code: "invalid_estimate" });
+  }
+});
+
+test("skill completion requires and forwards actual practice when no estimate exists", async () => {
+  const api = new FakeApi({ tasks: [{ ...makeRawTask({ id: 1 }), skillId: 2, timeTaken: null, estimatedMinutes: null }] });
+  const ctx = makeCtx(api);
+  await assert.rejects(completeTask({ id: 1 }, ctx), { code: "practice_required" });
+  await assert.rejects(completeTask({ id: 1, practice_minutes: 10 }, ctx), { code: "invalid_practice" });
+  const result = parseResult(await completeTask({ id: 1, practice_minutes: 10, practice_rating: 4 }, ctx));
+  assert.equal(result.task.complete, true);
+  assert.equal(api.calls.find(c => c.method === "patch").args.fields.practiceRating, "4");
+});
+
 test("createTaskDefaults", async () => {
   const api = new FakeApi({});
   const result = parseResult(await createTask({ name: "D" }, makeCtx(api)));
@@ -428,6 +452,7 @@ test("completeTaskRecurringCreatesNext", async () => {
       makeRawTask({
         id: 1,
         name: "Daily",
+        estimatedMinutes: 25,
         category: "Personal",
         taskDate: "2026-10-28",
         repeatType: "EVERY_X_DAYS",
@@ -442,6 +467,7 @@ test("completeTaskRecurringCreatesNext", async () => {
   assert.ok(result.next_task);
   assert.equal(result.next_task.date, "2026-10-29");
   assert.equal(result.next_task.name, "Daily");
+  assert.equal(result.next_task.estimated_minutes, 25);
   assert.equal(result.next_task.project, "Personal");
   assert.equal(result.next_task.priority, 2);
   assert.equal(result.next_task.long_term, true);

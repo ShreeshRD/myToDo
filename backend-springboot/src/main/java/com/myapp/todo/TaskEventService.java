@@ -39,6 +39,14 @@ public class TaskEventService {
         return repository.save(event);
     }
 
+    // SQLite's sequence allocator uses a separate connection. Write only after the move commits.
+    @org.springframework.transaction.event.TransactionalEventListener
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.REQUIRES_NEW)
+    public void recordMove(UpcomingService.Moved move) {
+        record(move.id(), "EDITED", move.from().equals(move.to()) ? "Reordered in Upcoming" : "Rescheduled in Upcoming",
+                move.from(), move.to());
+    }
+
     public List<TaskEvent> listForTask(Long taskId) {
         return repository.findByTaskIdOrderByCreatedAtAscIdAsc(taskId);
     }
