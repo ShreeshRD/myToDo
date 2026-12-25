@@ -34,9 +34,10 @@ test('overdue joins never change dates', () => {
 });
 
 test('copy includes notes, activity, original order and checklist states', () => {
-    const task = {id:7,name:'Trip',description:'Maps and tickets',taskDate:date,category:'Home'};
+    const task = {id:7,name:'Trip',description:'Maps and tickets',taskDate:date,category:'Home',timeTaken:9000000};
     const result = taskMarkdown(task,[{title:'Tickets',done:true},{title:'Maps',done:false}],[{type:'CREATED',createdAt:date}]);
     expect(result).toContain('# Trip');
+    expect(result).toContain('Time spent: 2h 30m');
     expect(result).toContain('Maps and tickets');
     expect(result).toContain('- [x] Tickets\n- [ ] Maps');
     expect(result).toContain(date + ' · CREATED');
