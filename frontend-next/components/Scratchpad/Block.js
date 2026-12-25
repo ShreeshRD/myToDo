@@ -4,6 +4,37 @@ import { IoIosArrowForward, IoIosArrowDown } from "react-icons/io";
 import { MENU_ITEMS } from './SlashMenu';
 
 
+// Rebuild only inline formatting. Never insert stored markup or attributes into the live DOM.
+function inline(node) {
+    if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.data);
+    const tag = node.nodeName.toLowerCase();
+    const out = ['b','strong','em','i','u','s','strike','br'].includes(tag)
+        ? document.createElement(tag) : document.createDocumentFragment();
+    for (const child of node.childNodes) out.append(inline(child));
+    return out;
+}
+
+export function snapshot(node) {
+    const box = document.createElement('div');
+    box.append(inline(node));
+    const html = box.innerHTML;
+    box.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+    return { content: box.textContent.replace(/\u00a0/g, ' '), html };
+}
+
+export function splitAtCaret(element) {
+    const selection = window.getSelection();
+    if (!selection.rangeCount) return null;
+    const range = selection.getRangeAt(0);
+    if (!element.contains(range.commonAncestorContainer)) return null;
+    const left = document.createRange();
+    left.selectNodeContents(element);
+    const right = left.cloneRange();
+    left.setEnd(range.startContainer, range.startOffset);
+    right.setStart(range.endContainer, range.endOffset);
+    return [snapshot(left.cloneContents()), snapshot(right.cloneContents())];
+}
+
 // Utility to set cursor to end of contentEditable
 const setCursorToEnd = (element) => {
     const range = document.createRange();
@@ -42,34 +73,34 @@ const Block = ({
 
     // Sync content with state manually to preserve cursor position during typing
     useEffect(() => {
-        // Normalize non-breaking spaces for comparison (browser uses \u00A0 for spaces in contentEditable)
-        const normalizedInnerText = contentRef.current?.innerText?.replace(/\u00A0/g, ' ') || '';
-        if (contentRef.current && normalizedInnerText !== block.content) {
-            // Only update if they differ (e.g. external change or slash command clear)
-            contentRef.current.innerText = block.content;
-
-            if (block.isFocused) {
-                if (block.content === '' && contentRef.current.innerText === '') {
-                    // cleared
-                } else {
-                    setCursorToEnd(contentRef.current);
-                }
+        const el = contentRef.current;
+        if (!el) return;
+        if (block.html != null) {
+            if (snapshot(el).html !== block.html) {
+                const template = document.createElement('template');
+                template.innerHTML = block.html;
+                el.replaceChildren(inline(template.content));
             }
+        } else if (el.innerText !== block.content) {
+            el.innerText = block.content;
         }
-    }, [block.content, block.type, block.isFocused]); // Sync when content OR type changes
+    }, [block.content, block.html, block.type]);
 
     // Auto-focus if this block is meant to be focused
     useEffect(() => {
         if (block.isFocused && contentRef.current) {
             contentRef.current.focus();
-            if (block.cursorAtEnd) {
+            if (block.cursorAtStart) {
+                window.getSelection().collapse(contentRef.current, 0);
+            } else if (block.cursorAtEnd) {
                 setCursorToEnd(contentRef.current);
             }
         }
     }, [block.isFocused, block.focusTrigger, block.cursorAtEnd]);
 
     const handleInput = (e) => {
-        const text = e.currentTarget.innerText.replace(/\u00A0/g, ' ');
+        const value = snapshot(e.currentTarget);
+        const text = value.content;
 
         // Close slash menu if the slash is removed
         if (slashMenu.isOpen && slashMenu.blockId === block.id) {
@@ -84,8 +115,8 @@ const Block = ({
         }
 
         // Avoid update if text is same to prevent cursor jumping
-        if (text !== block.content) {
-            const commandExecuted = updateBlock(block.id, { content: text });
+        if (text !== block.content || value.html !== block.html) {
+            const commandExecuted = updateBlock(block.id, value);
             if (commandExecuted) {
                 closeSlashMenu();
             }
@@ -100,17 +131,17 @@ const Block = ({
                 item.shortcut.toLowerCase().includes(lowerQuery)
             );
 
-            if (e.key === 'ArrowDown') {
+            if (filteredItems.length && e.key === 'ArrowDown') {
                 e.preventDefault();
                 navigateSlashMenu(1, filteredItems.length);
                 return;
             }
-            if (e.key === 'ArrowUp') {
+            if (filteredItems.length && e.key === 'ArrowUp') {
                 e.preventDefault();
                 navigateSlashMenu(-1, filteredItems.length);
                 return;
             }
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && filteredItems.length && !e.shiftKey) {
                 e.preventDefault();
                 if (filteredItems.length > 0) {
                     const selectedType = filteredItems[slashMenu.selectedIndex].id;
@@ -125,7 +156,7 @@ const Block = ({
             }
         }
 
-        if (e.key === '/') {
+        if (e.key === '/' && !block.content && !block.children?.length) {
             const container = e.currentTarget.closest('.scratchpad-container');
             // Increased delay slightly to ensures caret position and selection is fully captured
             setTimeout(() => {
@@ -143,7 +174,7 @@ const Block = ({
                         y: rect.bottom - containerRect.top + container.scrollTop
                     });
                 }
-            }, 50);
+            }, 0);
         }
 
 
@@ -240,6 +271,10 @@ const Block = ({
                     contentEditable
                     suppressContentEditableWarning
                     onInput={handleInput}
+                    onPaste={e => {
+                        e.preventDefault();
+                        document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
+                    }}
                     onKeyDown={handleLocalKeyDown}
                     placeholder={placeholderText}
                 />

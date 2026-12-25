@@ -13,6 +13,13 @@ public class ProjectListController {
     @PostMapping("/initialize")
     public List<String> initialize(@RequestBody List<String> names) { return service.initialize(names); }
 
+    public record RenameRequest(String oldName, String newName) {}
+
+    @PutMapping("/rename")
+    public List<String> rename(@RequestBody RenameRequest request) {
+        return service.rename(request.oldName(), request.newName());
+    }
+
     @PutMapping
     public List<String> save(@RequestBody List<String> names) { return service.save(names); }
 }

@@ -21,6 +21,8 @@ public class TodoItem {
     @Convert(converter = LocalDateStringConverter.class)
     private LocalDate taskDate;
     private Integer dayOrder;
+    // A visual group has no title or independent completion state.
+    private String upcomingGroup;
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
     private Long id;

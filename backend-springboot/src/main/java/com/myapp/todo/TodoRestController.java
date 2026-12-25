@@ -23,6 +23,18 @@ public class TodoRestController {
     @Autowired
     private TodoService todoService;
 
+    @Autowired private UpcomingService upcoming;
+
+    @PostMapping("/upcoming/ungroup")
+    public void ungroupUpcoming(@RequestBody UpcomingService.Ungroup request) {
+        upcoming.ungroup(request);
+    }
+
+    @PostMapping("/upcoming/move")
+    public void moveUpcoming(@RequestBody UpcomingService.Move move) {
+        upcoming.move(move);
+    }
+
     @GetMapping("/allbydate")
     public @ResponseBody GroupedTodoItems getAllByDate() {
         return todoService.getGroupedByDate();

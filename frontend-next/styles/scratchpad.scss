@@ -364,3 +364,61 @@
         }
     }
 }
+.sp-shell {
+    display: grid; grid-template-columns: clamp(155px,22%,280px) minmax(0,1fr);
+    height: 100%; min-height: 0; color: #303448;
+    &.dark, &.glass { color: #eee; }
+    nav { overflow: auto; padding: 20px 10px; background: #8996bc12; border-right: 1px solid #8996bc40; }
+    strong { display: block; padding: 6px 8px 14px; }
+    button, select, input { color: inherit; background: transparent; border: none; }
+    button, select { cursor: pointer; border-radius: 6px; padding: 6px 8px; font: inherit; }
+    option { background: white; color: #303448; }
+    button:not(.sp-row > button):hover:not(:disabled), .sp-row[aria-current=page] { background: #8898df32; }
+    button:disabled { opacity: .55; cursor: default; }
+    .scratchpad-title { width: 100%; min-width: 0; }
+    .sp-row:hover { background: #8898df20; }
+    .sp-row {
+        display: flex; align-items: center; gap: 3px; padding: 4px;
+        margin: 2px 0; border-radius: 8px;
+        button:first-child, button:last-child { width: 28px; height: 28px; padding: 0; flex: none; }
+        button:disabled { opacity: .7; }
+        .sp-chevron { transition: transform .16s ease; }
+        [aria-expanded=false] .sp-chevron { transform: rotate(-90deg); }
+    }
+    .sp-row button:first-child, .sp-row button:last-child, .sp-new, .sp-tools button, .sp-tools label {
+        display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    }
+    .sp-row svg, .sp-tools svg, .sp-new svg { display: block; width: 16px; height: 16px; flex: none; }
+    .sp-row button:last-child svg { width: 18px; height: 18px; }
+    .sp-new { margin-bottom: 8px; }
+    .sp-tools .sp-select {
+        display: inline-flex; position: relative; align-items: center;
+        select {
+            appearance: none; padding: 0 30px 0 10px; height: 32px; text-overflow: ellipsis;
+            background: #8996bc16; box-shadow: inset 0 0 0 1px #8996bc40;
+            &:hover { background: #8898df32; }
+        }
+        svg { position: absolute; right: 8px; pointer-events: none; opacity: .85; }
+    }
+    .sp-row button:nth-child(2) { flex: 1; min-width: 0; padding: 4px; line-height: 20px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .sp-children { margin-left: 14px; min-width: 115px; }
+    .sp-main { display: flex; flex-direction: column; min-height: 0; }
+    .sp-tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 8px 16px; border-bottom: 1px solid #8996bc40; font-size: 14px; }
+    .sp-tools select { max-width: 145px; }
+    .sp-tools button:last-child { margin-left: auto; }
+    @media (max-width: 680px) {
+        grid-template-columns: 1fr; grid-template-rows: auto minmax(0,1fr);
+        nav { max-height: 145px; padding: 6px; }
+    }
+}
+
+.sp-shell {
+    .sp-document { min-height: 0; flex: 1; }
+    .idea-panel { max-height: 50%; overflow: auto; padding: 12px 22px; background: #8898df10; font-size: 14px; }
+    .idea-actions, .idea-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 5px 0; }
+    .idea-actions button:first-child { color: white; background: #4756bd; padding: 8px 14px; font-weight: 600; }
+    .idea-row { border-top: 1px solid #8996bc40; padding: 10px 0; }
+    .idea-row label { flex: 1; min-width: 155px; display: flex; gap: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .idea-row small { display: block; opacity: .75; }
+    .idea-row select, .idea-row input[type=date] { border: 1px solid #8996bc77; border-radius: 6px; padding: 6px; }
+}

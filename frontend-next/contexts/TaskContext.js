@@ -310,6 +310,7 @@ export const TaskProvider = ({ children }) => {
             refreshSubtaskCounts,
             darkMode,
             selectedProjects,
+            setSelectedProjects,
             toggleProject,
             deleteTasksByCategory,
             clearCategoryForTasks,

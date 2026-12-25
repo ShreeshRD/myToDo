@@ -15,7 +15,8 @@ public class ProjectListService {
     private final ProjectListRepository repository;
     private final ObjectMapper mapper;
 
-    public ProjectListService(ProjectListRepository repository, ObjectMapper mapper) {
+    public ProjectListService(ProjectListRepository repository, ObjectMapper mapper, TodoItemRepository tasks) {
+        this.tasks = tasks;
         this.repository = repository;
         this.mapper = mapper;
     }
@@ -35,6 +36,22 @@ public class ProjectListService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Cannot encode projects", e);
         }
+    }
+
+    private final TodoItemRepository tasks;
+
+    @org.springframework.transaction.annotation.Transactional
+    public synchronized List<String> rename(String oldName, String newName) {
+        List<String> names = repository.findById(1L).map(this::decode).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        int index = names.indexOf(oldName);
+        if (index < 0 || "None".equals(oldName) || "None".equals(newName)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid project");
+        }
+        names.set(index, newName);
+        save(names);
+        tasks.renameProject(oldName, newName);
+        return names;
     }
 
     private List<String> decode(ProjectList list) {

@@ -27,6 +27,7 @@
 
 .pm-modal {
     background: #fff;
+    color: #212538;
     border-radius: 12px;
     width: 400px;
     max-width: 90vw;
@@ -55,7 +56,7 @@
 }
 
 .glass .pm-modal {
-    background: rgba(255, 255, 255, 0.15);
+    background: #252c46;
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     border: 1px solid rgba(255, 255, 255, 0.2);
@@ -95,7 +96,7 @@
     background: transparent;
     border-radius: 8px;
     cursor: pointer;
-    color: #666;
+    color: inherit;
     transition: all 0.15s ease;
 }
 
@@ -230,117 +231,65 @@
     font-size: 18px !important;
 }
 
-/* Delete Confirmation Popup */
-.pm-confirm-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background-color: rgba(0, 0, 0, 0.4);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 12px;
-    animation: fadeIn 0.15s ease;
+.pm-project-left { flex: 1; min-width: 0; }
+.pm-project-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-edit {
+    display: grid;
+    place-items: center;
+    border: none;
+    background: transparent;
+    color: inherit;
+    opacity: .8;
+    width: 30px;
+    height: 30px;
+    cursor: pointer;
+    border-radius: 6px;
+    margin-right: 4px;
+    svg { font-size: 18px; }
+    &:hover { background: #828aff40; opacity: 1; }
 }
-
 .pm-confirm-popup {
-    background: #fff;
-    border-radius: 12px;
-    padding: 24px;
-    width: 320px;
-    text-align: center;
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-    animation: slideUp 0.2s ease;
+    padding: 22px;
+    overflow: auto;
+    color: inherit;
+    h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
+    p { margin: 0 0 16px; font-size: 14px; line-height: 1.5; opacity: .85; }
 }
-
-.dark .pm-confirm-popup {
-    background: #3a3a3a;
+.pm-input {
+    box-sizing: border-box;
+    width: 100%;
+    background: transparent;
+    color: inherit;
+    border: 1px solid #929ab5;
+    border-radius: 7px;
+    padding: 10px;
+    margin-bottom: 16px;
+    font: inherit;
 }
-
-.pm-confirm-icon {
-    color: #f59e0b;
-    margin-bottom: 12px;
-}
-
-.pm-confirm-icon svg {
-    font-size: 48px !important;
-}
-
-.pm-confirm-popup h3 {
-    margin: 0 0 8px;
-    font-size: 16px;
-    font-weight: 600;
-}
-
-.pm-confirm-popup p {
-    margin: 0 0 16px;
-    font-size: 13px;
-    color: #666;
-    line-height: 1.5;
-}
-
-.dark .pm-confirm-popup p {
-    color: #aaa;
-}
-
 .pm-checkbox-label {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin-bottom: 20px;
-    font-size: 13px;
-    cursor: pointer;
-}
-
-.pm-checkbox-label input {
-    width: 16px;
-    height: 16px;
-    cursor: pointer;
-    accent-color: #dc3545;
-}
-
-.pm-confirm-actions {
-    display: flex;
-    gap: 12px;
-    justify-content: center;
-}
-
-.pm-btn {
-    padding: 10px 20px;
-    border: none;
+    gap: 10px;
+    padding: 12px;
     border-radius: 8px;
+    background: #8992aa24;
+    margin-bottom: 22px;
     font-size: 14px;
-    font-weight: 500;
     cursor: pointer;
-    transition: all 0.15s ease;
+    input { margin: 0; width: 16px; height: 16px; accent-color: #c52540; }
 }
-
-.pm-btn-cancel {
-    background: #e8e8e8;
-    color: #333;
+.pm-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.pm-btn {
+    border: 0;
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    color: white;
+    &:hover { filter: brightness(1.1); }
+    &:disabled { opacity: .55; cursor: default; }
 }
-
-.pm-btn-cancel:hover {
-    background: #ddd;
-}
-
-.dark .pm-btn-cancel {
-    background: #555;
-    color: #eee;
-}
-
-.dark .pm-btn-cancel:hover {
-    background: #666;
-}
-
-.pm-btn-delete {
-    background: #dc3545;
-    color: #fff;
-}
-
-.pm-btn-delete:hover {
-    background: #c82333;
-}
+.pm-btn-cancel { background: #8992aa38; color: inherit; }
+.pm-save { background: #5156cf; }
+.pm-btn-delete { background: #c52540; }

@@ -15,7 +15,9 @@ import { useStopwatch } from "../contexts/StopwatchContext";
 import { useUI } from "../contexts/UIContext";
 import { formatTaskDate, formatDateShort, formatTimeTaken } from "../lib/dateHelpers";
 
-function ToDoDay({ tasks, date, id }) {
+import { MdClose, MdDragIndicator } from 'react-icons/md';
+
+function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve }) {
     const { updateTask, removeTask, callPopup, openDetail, openPush, subtaskCounts } = useTasks();
     const { theme } = useUI();
     const { toggleStopwatch, stopStopwatch } = useStopwatch();
@@ -97,88 +99,134 @@ function ToDoDay({ tasks, date, id }) {
         return className;
     };
 
+    const taskBody = task => (<>
+            <div className="todo_item_inner">
+                <CustomCheckbox
+                    checked={task.complete}
+                    onContextMenu={(e) => !task.complete && handlePushFromCheckbox(e, task)}
+                    onChange={async (e) => {
+                        e.stopPropagation();
+                        const newComplete = !task.complete;
+                        if (newComplete) {
+                            // Detach any running timer; the complete update
+                            // below records timeTaken from the in-progress session
+                            await stopStopwatch(task);
+                            const counts = subtaskCounts[task.id];
+                            if (counts && counts.total > counts.done) {
+                                showRowWarning(task.id, 'Completed with open checklist items');
+                            }
+                        }
+                        const result = await updateTask(task.id, "complete", newComplete, task.taskDate);
+                        if (result?.warning) {
+                            showRowWarning(task.id, result.warning);
+                        }
+                    }}
+                    icon={<RiCheckboxBlankCircleLine className="checkbox_icon_unchecked" />}
+                    checkedIcon={<RiCheckboxCircleFill className="checkbox_icon_checked" />}
+                />
+                <div className="task_label">
+                    <span className={task.complete ? 'strikethrough' : ''}>
+                        {task.name}
+                    </span>
+                </div>
+                <button
+                    className="todo_delete"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        removeTask(task.id, task.taskDate);
+                    }}
+                >
+                    <DeleteIcon className="todo_delete_icon" />
+                </button>
+            </div>
+            <div className="task_infobar">
+                <span>
+                    {date === "Overdue" && formatDateShort(task.taskDate)}
+                    {task.repeatType !== "NONE" && <BsArrowRepeat className="repeat_icon" />}
+                    {task.category && task.category !== 'None' && ` #${task.category}`}
+                    {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 &&
+                        ` • ${subtaskCounts[task.id].done}/${subtaskCounts[task.id].total}`}
+                    {task.complete && task.timeTaken > 0 && ` • ${formatTimeTaken(task.timeTaken)}`}
+                </span>
+                {task.pushCount > 0 && (
+                    <span className="push-badge">Pushed {task.pushCount}×</span>
+                )}
+            </div>
+            {warnTask && warnTask.id === task.id && (
+                <div className="subtask-warning">
+                    {warnTask.message}
+                </div>
+            )}
+    </>);
+
     return (
         <div className="tasks">
             <div className="todo_items_title"><b suppressHydrationWarning>{title}</b></div>
             {/* Overdue is not a dated day — it stays out of the 3h budget. */}
             {id !== 100 && <DayCapacityBar tasks={tasks} />}
-            <Droppable droppableId={`tasks__list${id}`}>
+            <Droppable droppableId={date} isCombineEnabled isDropDisabled={past}>
                 {(provided) => (
                     <div
-                        className={`task_items`}
+                        className={fluid ? 'task_items pointer-drag' : 'task_items'}
                         {...provided.droppableProps}
                         ref={provided.innerRef}
                     >
-                        {tasks.map((task, index) => (
-                            <Draggable key={task.id} draggableId={task.id.toString()} index={index}>
-                                {(provided) => (
+                        {rows.map(({ task, id: dragId, handle, grouped, last }, index) => (
+                            <Draggable key={dragId} draggableId={dragId} index={index} isDragDisabled={saving || past}>
+                                {(provided, snapshot) => {
+                                const lifted = fluid && snapshot.isDragging;
+                                const slide = preview?.date === date && preview.slide;
+                                const shift = slide?.offsets?.[dragId];
+                                const landingLast = slide && rows[slide.to].last;
+                                const visualEnd = slide && preview.same && shift
+                                    ? rows[index + Math.sign(shift)].last : last;
+                                const dragStyle = provided.draggableProps.style;
+                                const style = lifted && snapshot.isDropAnimating
+                                    ? {...dragStyle, transitionDuration:'0.001s'}
+                                    : shift ? {...dragStyle, '--slide-y': shift + 'px'} : dragStyle;
+                                const members = lifted && handle
+                                    ? tasks.filter(t => !t.complete && t.upcomingGroup === task.upcomingGroup) : [];
+                                return <>
+                                {lifted && <div aria-hidden className={handle ? 'bundle-grip drag-slot' :
+                                    getTaskClassName(task) + ' drag-slot' + (grouped ? ' bundled' : '') + (last ? ' bundle-end' : '') + (slide ? (landingLast ? ' preview-end' : ' preview-middle') : '')}
+                                    data-landing={slide ? 'true' : undefined}
+                                    style={{height: dragStyle.height, '--slide-y': (slide?.distance || 0) + 'px'}} />}
+                                {handle ? (
+                                    <div data-group={task.upcomingGroup} data-upcoming-row={dragId} data-column={date} data-zone={!slide && preview?.id === dragId ? preview.zone : undefined} ref={provided.innerRef} {...provided.draggableProps} style={style}
+                                        className={'bundle-grip ' + theme + (lifted ? ' moving-box' : '') + (!fluid && snapshot.combineTargetFor ? ' join-target' : '')}
+                                    >
+                                        <span className="bundle-handle" {...provided.dragHandleProps}
+                                            aria-label="Drag group to another day" title="Drag to move open tasks together">
+                                            <MdDragIndicator aria-hidden />
+                                        </span>
+                                        {!lifted && <button type="button" className="bundle-remove" disabled={saving || fluid}
+                                            aria-label="Ungroup tasks" title="Ungroup tasks" onClick={() => dissolve(task)}>
+                                            <MdClose aria-hidden />
+                                        </button>}
+                                        {lifted && <div className="moving-members" aria-hidden inert={true}>
+                                            {members.map((member,i) => <div key={member.id}
+                                                className={getTaskClassName(member) + ' bundled' + (i === members.length-1 ? ' bundle-end' : '')}>
+                                                {taskBody(member)}
+                                            </div>)}
+                                        </div>}
+                                    </div>
+                                ) : (
                                     <div
-                                        className={getTaskClassName(task)}
-                                        {...provided.draggableProps}
+                                        className={getTaskClassName(task) + (lifted ? ' moving-card' : '') + (grouped ? ' bundled' : '') +
+                                            (last ? ' bundle-end' : '') + (shift && preview.same ? (visualEnd ? ' preview-end' : ' preview-middle') : '') + (!fluid && snapshot.combineTargetFor && !task.complete ? ' join-target' : '')}
+                                        data-task-id={task.id} data-group={task.upcomingGroup} data-upcoming-row={dragId} data-column={date}
+                                        data-zone={!slide && preview?.id === dragId ? preview.zone : undefined}
+                                        {...provided.draggableProps} style={style}
                                         {...provided.dragHandleProps}
                                         ref={provided.innerRef}
                                         onClick={() => openDetail(task)}
-                                        onContextMenu={(e) => !task.complete && handleContextMenu(e, task)}
+                                        onContextMenu={(e) => handleContextMenu(e, task)}
                                     >
-                                        <div className="todo_item_inner">
-                                            <CustomCheckbox
-                                                checked={task.complete}
-                                                onContextMenu={(e) => !task.complete && handlePushFromCheckbox(e, task)}
-                                                onChange={async (e) => {
-                                                    e.stopPropagation();
-                                                    const newComplete = !task.complete;
-                                                    if (newComplete) {
-                                                        // Detach any running timer; the complete update
-                                                        // below records timeTaken from the in-progress session
-                                                        await stopStopwatch(task);
-                                                        const counts = subtaskCounts[task.id];
-                                                        if (counts && counts.total > counts.done) {
-                                                            showRowWarning(task.id, 'Completed with open checklist items');
-                                                        }
-                                                    }
-                                                    const result = await updateTask(task.id, "complete", newComplete, task.taskDate);
-                                                    if (result?.warning) {
-                                                        showRowWarning(task.id, result.warning);
-                                                    }
-                                                }}
-                                                icon={<RiCheckboxBlankCircleLine className="checkbox_icon_unchecked" />}
-                                                checkedIcon={<RiCheckboxCircleFill className="checkbox_icon_checked" />}
-                                            />
-                                            <div className="task_label">
-                                                <span className={task.complete ? 'strikethrough' : ''}>
-                                                    {task.name}
-                                                </span>
-                                            </div>
-                                            <button
-                                                className="todo_delete"
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    removeTask(task.id, task.taskDate);
-                                                }}
-                                            >
-                                                <DeleteIcon className="todo_delete_icon" />
-                                            </button>
-                                        </div>
-                                        <div className="task_infobar">
-                                            <span>
-                                                {date === "Overdue" && formatDateShort(task.taskDate)}
-                                                {task.repeatType !== "NONE" && <BsArrowRepeat className="repeat_icon" />}
-                                                {task.category && task.category !== 'None' && ` #${task.category}`}
-                                                {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 &&
-                                                    ` • ${subtaskCounts[task.id].done}/${subtaskCounts[task.id].total}`}
-                                                {task.complete && task.timeTaken > 0 && ` • ${formatTimeTaken(task.timeTaken)}`}
-                                            </span>
-                                            {task.pushCount > 0 && (
-                                                <span className="push-badge">Pushed {task.pushCount}×</span>
-                                            )}
-                                        </div>
-                                        {warnTask && warnTask.id === task.id && (
-                                            <div className="subtask-warning">
-                                                {warnTask.message}
-                                            </div>
-                                        )}
+                                        {taskBody(task)}
                                     </div>
                                 )}
+                                </>;
+                                }}
                             </Draggable>
                         ))}
                         {date !== "Overdue" ? (

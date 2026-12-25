@@ -611,10 +611,12 @@ public class TodoService {
             case "taskDate":
                 // "null" clears the date so a roadmap step returns to backlog.
                 if (value == null || value.isBlank() || "null".equals(value)) {
+                    item.setUpcomingGroup(null);
                     item.setTaskDate(null);
                 } else {
                     LocalDate newDate = LocalDate.parse(value);
                     if (!newDate.equals(item.getTaskDate())) {
+                        item.setUpcomingGroup(null);
                         item.setTaskDate(newDate);
                         item.setDayOrder(nextOrderFor(newDate));
                     }

@@ -1,5 +1,6 @@
 'use client';
 
+import CopyTask from './CopyTask';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import dayjs from 'dayjs';
@@ -437,7 +438,8 @@ function TaskDetailDrawer() {
                 <button className="drawer-close" onClick={closeDetail} aria-label="Close details">×</button>
             </div>
 
-            <div className="drawer-actions">
+            <div className="drawer-actions" style={{flexWrap: "wrap"}}>
+                <CopyTask key={task.id} id={task.id} />
                 <button
                     type="button"
                     className="drawer-edit"

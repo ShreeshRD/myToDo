@@ -51,6 +51,10 @@ export const useScratchpadDnD = (setBlocks) => {
             let newBlocks = extractBlock(prev, draggedBlockId);
             if (!draggedBlock) return prev;
 
+            // A descendant disappears with its parent during extraction.
+            const hasTarget = list => list.some(b => b.id === targetId || hasTarget(b.children || []));
+            if (!hasTarget(newBlocks) || !['before', 'after'].includes(position)) return prev;
+
             const insertAtPosition = (list, targetId, blockToInsert, insertPosition) => {
                 const result = [];
                 for (let b of list) {

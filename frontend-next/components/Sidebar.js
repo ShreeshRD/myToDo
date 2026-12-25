@@ -28,6 +28,7 @@ function Sidebar({
   setViewPage,
   projects,
   addProject,
+  renameProject,
   reorderProjects,
   deleteProjectWithTasks,
   popupBlur
@@ -196,14 +197,15 @@ function Sidebar({
         </div>
       </div>
 
-      <ProjectManagerModal
+      {showProjectManager && <ProjectManagerModal
         isOpen={showProjectManager}
         onClose={() => setShowProjectManager(false)}
         projects={projects}
+        onRename={renameProject}
         onReorder={reorderProjects}
         onDelete={handleProjectDelete}
         theme={theme}
-      />
+      />}
     </>
   );
 }

@@ -16,7 +16,7 @@ import Scratchpad from "./Scratchpad/index";
 import { useUI } from "../contexts/UIContext";
 import { useTasks } from "../contexts/TaskContext";
 import dayjs from "dayjs";
-import { initializeProjectList, saveProjectList } from "../service";
+import { initializeProjectList, saveProjectList, renameProject } from "../service";
 
 const DEFAULT_PROJECTS = ["Home", "Office", "Personal"];
 const STORAGE_KEY = "todo-projects";
@@ -36,6 +36,8 @@ function MainView() {
 		onPopupClose,
 		popupDate,
 		popupTaskItem,
+		fetchTasks,
+		setSelectedProjects,
 		deleteTasksByCategory,
 		clearCategoryForTasks
 	} = useTasks();
@@ -88,6 +90,18 @@ function MainView() {
 		return changeProjects(prev => prev.filter(p => p !== projectName));
 	};
 
+	const handleRename = (oldName, newName) => {
+		const pending = projectQueue.current.then(async () => {
+			const names = await renameProject(oldName, newName);
+			projectsRef.current = names;
+			setProjects(names);
+			setSelectedProjects(prev => prev.map(name => name === oldName ? newName : name));
+			await fetchTasks();
+		});
+		projectQueue.current = pending.catch(() => {});
+		return pending;
+	};
+
 	const reorderProjects = (newOrder) => {
 		changeProjects(() => newOrder);
 	};
@@ -111,7 +125,7 @@ function MainView() {
 	return (
 		<div className="App">
 			<div className={`app-container ${theme}`}>
-				<Sidebar setShowPopup={callPopup} show={showSidebar} setShowSidebar={setShowSidebar} setTheme={setTheme} theme={theme} viewPage={viewPage} setViewPage={setViewPage} projects={projects} addProject={addProject} removeProject={removeProject} reorderProjects={reorderProjects} deleteProjectWithTasks={deleteProjectWithTasks} popupBlur={showPopup && theme === 'glass'} />
+				<Sidebar setShowPopup={callPopup} show={showSidebar} setShowSidebar={setShowSidebar} setTheme={setTheme} theme={theme} viewPage={viewPage} setViewPage={setViewPage} projects={projects} addProject={addProject} removeProject={removeProject} renameProject={handleRename} reorderProjects={reorderProjects} deleteProjectWithTasks={deleteProjectWithTasks} popupBlur={showPopup && theme === 'glass'} />
 				{showPopup && (<CreateTaskPopup setTrigger={onPopupClose} onPopupClose={onPopupClose} date={popupDate} projects={projects} theme={theme} task={popupTaskItem} />)}
 				<TaskDetailDrawer />
 				<PushTaskPopup />
@@ -138,7 +152,7 @@ function MainView() {
 					) : viewPage === 'Skills' ? (
 						<SkillsView />
 					) : viewPage === 'Scratchpad' ? (
-						<Scratchpad theme={theme} />
+						<Scratchpad refreshTasks={fetchTasks} projects={projects} theme={theme} />
 					) : "Something went wrong"
 					}
 				</div>

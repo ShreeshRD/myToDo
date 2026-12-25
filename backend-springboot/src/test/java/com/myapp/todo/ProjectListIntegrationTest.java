@@ -17,6 +17,18 @@ class ProjectListIntegrationTest {
     @Autowired ProjectListService service;
     @Autowired ProjectListRepository repository;
 
+    @Autowired TodoItemRepository tasks;
+
+    @Test void renamePreservesOrderAndTaskLinks() {
+        service.save(List.of("Home", "Office"));
+        TodoItem item = new TodoItem();
+        item.setCategory("Home");
+        Long id = tasks.save(item).getId();
+        assertThatThrownBy(() -> service.rename("Home", "Office")).isInstanceOf(RuntimeException.class);
+        assertThat(service.rename("Home", "House")).containsExactly("House", "Office");
+        assertThat(tasks.findById(id).orElseThrow().getCategory()).isEqualTo("House");
+    }
+
     @BeforeEach void clear() { repository.deleteAll(); }
 
     @Test void importsOnceAndPreservesOrderAndEmptyLists() {

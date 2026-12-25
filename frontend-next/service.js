@@ -5,6 +5,9 @@ const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL;
 export const initializeProjectList = async (names) =>
 	(await axios.post(`${API_URL}/project-list/initialize`, names)).data;
 
+export const renameProject = async (oldName, newName) =>
+	(await axios.put(`${API_URL}/project-list/rename`, { oldName, newName })).data;
+
 export const saveProjectList = async (names) =>
 	(await axios.put(`${API_URL}/project-list`, names)).data;
 
@@ -595,7 +598,7 @@ export const deleteSkillOccurrence = async (id) => {
  */
 export const getScratchpad = async () => {
 	try {
-		const response = await axios.get(`${API_URL}/scratchpad`);
+		const response = await axios.get(`${API_URL}/scratchpad/pages`);
 		return response.data;
 	} catch (error) {
 		console.error('Error fetching scratchpad:', error);
@@ -605,19 +608,21 @@ export const getScratchpad = async () => {
 
 /**
  * Saves the scratchpad content
- * @param {string} content - JSON string of blocks
- * @returns {Promise<Object>} Saved scratchpad object
+ * Reject stale writes instead of overwriting another tab.
  */
-export const saveScratchpad = async (content) => {
-	try {
-		const response = await axios.post(`${API_URL}/scratchpad`, content, {
-			headers: {
-				'Content-Type': 'text/plain'
-			}
-		});
-		return response.data;
-	} catch (error) {
-		console.error('Error saving scratchpad:', error);
-		throw error;
-	}
+export const saveScratchpad = async (content, previous) => {
+    const response = await axios.post(`${API_URL}/scratchpad/pages`, { content, previous });
+    return response.data;
 };
+
+export const suggestIdeas = async (projects, ideas) =>
+    (await axios.post(`${API_URL}/scratchpad/suggest`, { projects, ideas }, { timeout: 65000 })).data;
+
+export const approveIdeas = async (previous, choices) =>
+    (await axios.post(`${API_URL}/scratchpad/approve`, { previous, choices })).data;
+
+export const moveUpcoming = move => axios.post(`${API_URL}/upcoming/move`, move);
+
+export const getTaskForCopy = async id => (await axios.get(`${API_URL}/item/${id}`)).data;
+
+export const ungroupUpcoming = (date, group) => axios.post(`${API_URL}/upcoming/ungroup`, {date, group});
