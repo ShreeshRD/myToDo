@@ -13,12 +13,14 @@ export const StopwatchProvider = ({ children }) => {
     const [elapsed, setElapsed] = useState(0);
     const last = useRef();
     const needsRefresh = useRef(false);
-    const request = useRef({ sequence: 0 });
+    const request = useRef({ sequence: 0, disconnected: false, retry: undefined });
 
     const sync = useCallback(async () => {
         const seq = ++request.current.sequence;
         const state = await getWorkTimer();
         if (seq !== request.current.sequence) return;
+        clearTimeout(request.current.retry);
+        request.current.disconnected = false;
         const id = state?.id ?? null;
         const changed = last.current !== undefined && last.current !== id;
         last.current = id;
@@ -32,25 +34,21 @@ export const StopwatchProvider = ({ children }) => {
 
     useEffect(() => {
         const pending = request.current;
-        let retry;
-        let disconnected = false;
         const refresh = async () => {
-            clearTimeout(retry);
             const result = sync();
             const sequence = pending.sequence;
             try {
                 await result;
-                if (sequence === pending.sequence) disconnected = false;
             } catch (error) {
                 if (sequence !== pending.sequence) return;
                 if (!['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)) {
                     console.error('Timer sync failed', error);
                     return;
                 }
-                if (!disconnected) {
-                    disconnected = true;
+                if (!pending.disconnected) {
+                    pending.disconnected = true;
                     console.warn('Timer connection lost. Retrying automatically.');
-                    retry = setTimeout(refresh, 2000);
+                    pending.retry = setTimeout(refresh, 2000);
                 }
             }
         };
@@ -61,7 +59,8 @@ export const StopwatchProvider = ({ children }) => {
         window.addEventListener('todo:timer', refresh);
         return () => {
             ++pending.sequence;
-            clearTimeout(retry);
+            clearTimeout(pending.retry);
+            pending.disconnected = false;
             clearInterval(poll);
             window.removeEventListener('focus', refresh);
             window.removeEventListener('online', refresh);
