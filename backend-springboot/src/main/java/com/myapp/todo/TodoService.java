@@ -320,8 +320,15 @@ public class TodoService {
     }
 
     private int nextOrderFor(LocalDate date) {
-        return repository.findByTaskDate(date).stream().map(TodoItem::getDayOrder)
-                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).max().orElse(0) + 1;
+        return nextDayOrder(repository.findByTaskDate(date));
+    }
+
+    static int nextDayOrder(List<TodoItem> tasks) {
+        int last = tasks.stream().map(TodoItem::getDayOrder)
+                .filter(java.util.Objects::nonNull).mapToInt(Integer::intValue).max().orElse(0);
+        if (last == Integer.MAX_VALUE)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Day order exhausted. Reorder tasks first.");
+        return last + 1;
     }
 
     /**
@@ -353,6 +360,10 @@ public class TodoService {
             } else {
                 kept = true;
             }
+        }
+        if (repository.releaseRecycledCopies(taskId) > 0) {
+            return (kept ? "A deferred copy with activity was kept. " : "")
+                    + "Recycled copies can be restored as independent tasks.";
         }
         return kept ? "The deferred copy has activity, so it was kept" : null;
     }

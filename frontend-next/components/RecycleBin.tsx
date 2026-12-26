@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useStopwatch } from '../contexts/StopwatchContext';
+import { clearInProgressSession } from '../lib/inProgressTimer';
 import { MdOutlineDelete, MdRestore } from 'react-icons/md';
 import { listRecycledTasks, restoreTask } from '../service';
 import '../styles/recycleBin.scss';
@@ -20,6 +22,7 @@ const timestamp = new Intl.DateTimeFormat(undefined, {
 });
 
 export default function RecycleBin({ refreshTasks }: { refreshTasks: () => Promise<boolean> }) {
+    const stopwatch = useStopwatch() as { removeStopwatch(id: number): void } | undefined;
     const [entries, setEntries] = useState<Entry[] | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [attempt, setAttempt] = useState(0);
@@ -46,18 +49,24 @@ export default function RecycleBin({ refreshTasks }: { refreshTasks: () => Promi
     async function restore(entry: Entry) {
         setRestoring(entry.id);
         setNotice('');
+        let gone = false;
         try {
             await restoreTask(entry.id, entry.deletedAt);
         } catch (error) {
-            const gone = (error as { response?: { status?: number } })?.response?.status === 410;
-            setNotice(gone ? 'This task expired or was already restored.' : 'Could not restore this task. Please try again.');
-            if (gone) setAttempt(n => n + 1);
-            setRestoring(null);
-            return;
+            gone = (error as { response?: { status?: number } })?.response?.status === 410;
+            if (!gone) {
+                setNotice('Could not restore this task. Please try again.');
+                setRestoring(null);
+                return;
+            }
+            setAttempt(n => n + 1);
         }
+        clearInProgressSession(entry.id);
+        stopwatch?.removeStopwatch(entry.id);
         setEntries(rows => rows?.filter(row => row.id !== entry.id) ?? null);
         const refreshed = await refreshTasks().catch(() => false);
-        setNotice(refreshed ? `Restored “${entry.name}”.` : 'Task restored. Reload to refresh your task lists.');
+        if (gone) setNotice(refreshed ? 'This task expired or was already restored.' : 'Reload to refresh your task lists.');
+        else setNotice(refreshed ? `Restored “${entry.name}”.` : 'Task restored. Reload to refresh your task lists.');
         setRestoring(null);
     }
 
