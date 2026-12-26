@@ -201,6 +201,7 @@ const ProjectManagerModal = ({
                                 />
                                 <span>Also delete incomplete tasks</span>
                             </label>
+                            {deleteIncomplete && <p>You can restore these tasks from the Recycle Bin for 7 days. The project itself won’t be restored.</p>}
 
                             <div className="pm-confirm-actions">
                                 <button autoFocus className="pm-btn pm-btn-cancel" onClick={cancelDelete}>

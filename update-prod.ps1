@@ -102,11 +102,10 @@ if ($Service) {
         throw "Production API did not return HTTP 200. Check $ServiceDir\logs."
     } catch {
         if ($Replaced) {
-            Write-Warning 'Deployment failed. Restoring the previous JAR.'
+            Write-Warning 'Deployment failed. Stopping the service. Older JARs can expose recycled tasks.'
             Stop-Service -Name $ServiceName
             $Service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(45))
-            Copy-Item -LiteralPath $Backup -Destination $StagedJar
-            [IO.File]::Replace($StagedJar, $InstalledJar, [NullString]::Value)
+            throw "Service stopped. Deploy a compatible build or restore a matched database and JAR backup. See backend-springboot/AGENT.md. $($_.Exception.Message)"
         }
         if ($WasRunning) { Start-Service -Name $ServiceName }
         throw

@@ -24,6 +24,17 @@ public class TodoRestController {
     private TodoService todoService;
 
     @Autowired private UpcomingService upcoming;
+    @Autowired private RecycleBinService recycleBin;
+
+    @GetMapping("/recycle-bin")
+    public List<RecycleBinService.Entry> recycledTasks() {
+        return recycleBin.list();
+    }
+
+    @PostMapping("/recycle-bin/{id}/restore")
+    public void restore(@PathVariable long id, @RequestParam long deletedAt) {
+        recycleBin.restore(id, deletedAt);
+    }
 
     @PostMapping("/upcoming/ungroup")
     public void ungroupUpcoming(@RequestBody UpcomingService.Ungroup request) {

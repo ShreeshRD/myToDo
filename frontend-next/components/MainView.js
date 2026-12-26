@@ -9,6 +9,7 @@ import TaskDetailDrawer from "./TaskDetailDrawer";
 import PushTaskPopup from "./PushTaskPopup";
 import Upcoming from "./Upcoming";
 import Search from "./Search";
+import RecycleBin from "./RecycleBin";
 import TodayView from "./TodayView";
 import GoalsView from "./GoalsView";
 import SkillsView from "./SkillsView";
@@ -140,6 +141,8 @@ function MainView() {
 						</>
 					) : viewPage === 'Search' ? (
 						<Search />
+					) : viewPage === 'Recycle Bin' ? (
+						<RecycleBin refreshTasks={fetchTasks} />
 					) : viewPage === 'Goals' ? (
 						<GoalsView />
 					) : viewPage === 'Skills' ? (

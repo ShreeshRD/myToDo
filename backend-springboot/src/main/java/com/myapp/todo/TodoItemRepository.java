@@ -10,14 +10,62 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+@org.springframework.data.rest.core.annotation.RepositoryRestResource(exported = false)
 public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
+    // Hibernate adds an undeclared alias to SQLite bulk updates with SQLRestriction.
+    // Use explicit SQL for these writes and enforce visibility in each statement.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update TodoItem t set t.archivedProject = true where t.complete = true and t.category in :names")
+    @Query(nativeQuery = true, value = "update todo_item set deleted_at_ms = :now, in_progress = false where id = :id and deleted_at_ms is null")
+    int recycle(@Param("id") Long id, @Param("now") long now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = "update todo_item set archived_project = true where complete = true and category in (:names)")
     int archiveProjects(@Param("names") java.util.Set<String> names);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update TodoItem t set t.category = :newName, t.archivedProject = null where t.category = :oldName and (t.complete = false or coalesce(t.archivedProject, false) = false)")
+    @Query(nativeQuery = true, value = """
+            update todo_item set category = :newName, archived_project = null
+            where category = :oldName
+            and (complete = false or coalesce(archived_project, false) = false)
+            """)
     int renameProject(@Param("oldName") String oldName, @Param("newName") String newName);
+
+    @Modifying(flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update todo_item set category = 'None'
+            where category = :category and complete = false and deleted_at_ms is not null
+            """)
+    int unassignRecycled(@Param("category") String category);
+
+    @Modifying(flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update todo_item set goal_id = null, roadmap_order = null, task_date = :today, day_order = 1
+            where goal_id = :goal and deleted_at_ms is not null and roadmap_order is not null
+            and task_date is null and complete = false
+            """)
+    int detachRecycledDrafts(@Param("goal") Long goal, @Param("today") String today);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update todo_item set roadmap_order = (select max(roadmap_order) from todo_item
+                where pushed_from_id = :id and deleted_at_ms is not null and complete = false)
+            where id = :id and roadmap_order is null and deleted_at_ms is null
+            """)
+    int reclaimRecycledStep(@Param("id") Long id);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            update todo_item set pushed_from_id = null, chain_root_id = null,
+                roadmap_order = case when complete = false then null else roadmap_order end
+            where pushed_from_id = :id and deleted_at_ms is not null
+            """)
+    int unlinkRecycledCopies(@Param("id") Long id);
+
+    @Transactional
+    default int releaseRecycledCopies(Long id) {
+        reclaimRecycledStep(id);
+        return unlinkRecycledCopies(id);
+    }
 
     List<TodoItem> findByCategoryAndCompleteFalse(String category);
 
@@ -38,7 +86,9 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
      */
     @Modifying
     @Transactional
-    @Query("UPDATE TodoItem t SET t.complete = true, t.completedAt = :completedAt, t.inProgress = false "
-            + "WHERE t.id = :id AND t.complete = false")
+    @Query(nativeQuery = true, value = """
+            update todo_item set complete = true, completed_at = :completedAt, in_progress = false
+            where id = :id and complete = false and deleted_at_ms is null
+            """)
     int markCompleteIfOpen(@Param("id") Long id, @Param("completedAt") LocalDateTime completedAt);
 }

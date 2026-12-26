@@ -24,7 +24,7 @@ All files under `backend-springboot/`.
 - Embedded checklists use `Subtask` (`taskId`, `title`, `done`, `sortOrder`): `GET/POST /todo/subtasks/{taskId}`, `PATCH/DELETE /todo/subtasks/item/{id}`, `POST /todo/subtasks/{taskId}/reorder`, `GET /todo/subtasks/counts/all` for task-row badges
 - Push ("not in my hands") uses `POST /todo/push?id=&reason=&date=`: atomically claims completion via `markCompleteIfOpen` (only one concurrent push wins), records a `PUSHED` event, and creates a deferred clone on `date` (default `+1` day) carrying `category`, `name`, `priority`, `longTerm`, `description`, repeat settings and only unchecked subtasks. Both rows share `chainRootId`; the clone has `pushedFromId` and both keep `pushCount`. On any failure after the claim, the original is restored to open (and the clone removed if created) so the client can retry. Push never creates a recurrence occurrence — the clone is the next occurrence
 - Re-opening a pushed task (`complete=false`) deletes its deferred clone only while that clone is untouched (not complete, no `timeTaken`, no events beyond `CREATED`, no checked subtasks); otherwise the clone is kept and `TodoOperationResult.warning` is set. If deferred-copy cleanup fails, the reopen is rolled back (task stays complete) and an error is returned so a retry can finish
-- Deleting a task also deletes its subtasks and timeline events (`@Transactional` delete-only)
+- Task deletion hides the task, checklist and events for seven days using `deleted_at_ms`. `GET /todo/recycle-bin` lists recoverable tasks. `POST /todo/recycle-bin/{id}/restore?deletedAt=...` restores the same ID and rejects stale or expired requests. Cleanup runs at startup and every 15 minutes. Internal compensation and deferred-copy cleanup remain permanent.
 - Completion sets `completedAt` and must never overwrite `assignedTime` (scheduled time)
 - Completing a recurring task generates the next occurrence on the backend (`nextTask` on `TodoOperationResult`); duplicate same name/project/day rows suppress creation. Push bypasses this path on purpose
 - `LegacyDataBackfill` fills `createdAt`/`completedAt` for pre-existing rows on startup
@@ -65,3 +65,7 @@ All files under `backend-springboot/`.
 ## Child DOX Index
 
 None
+
+### Recycle bin and rollback
+
+Never start a pre-recycle-bin JAR against a database upgraded to include deleted_at_ms. Older builds expose retained rows as active tasks and can permanently erase their history. Before upgrading, stop writers and keep a matching JAR and SQLite backup (including any committed WAL data). On failure keep the service offline and deploy a compatible fix. If a downgrade is essential, preserve the current database separately and restore the matched pre-upgrade pair only after accounting for later writes. This applies to both Windows and Linux.
