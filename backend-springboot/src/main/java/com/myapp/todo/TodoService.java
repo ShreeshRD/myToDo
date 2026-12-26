@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -209,6 +208,12 @@ public class TodoService {
      * the next occurrence, and it keeps the repeat settings for later.
      */
     public PushResult pushTask(Long id, String reason, LocalDate destination) {
+        synchronized (timer) {
+            return pushTaskLocked(id, reason, destination);
+        }
+    }
+
+    private PushResult pushTaskLocked(Long id, String reason, LocalDate destination) {
         Optional<TodoItem> optItem = repository.findById(id);
         if (optItem.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found");
@@ -375,7 +380,7 @@ public class TodoService {
     }
 
     private boolean isUntouchedClone(TodoItem clone) {
-        if (clone.isComplete() || Boolean.TRUE.equals(clone.getMovedInUpcoming())) {
+        if (clone.isComplete() || clone.isInProgress() || Boolean.TRUE.equals(clone.getMovedInUpcoming())) {
             return false;
         }
         if (clone.getTimeTaken() != null && clone.getTimeTaken() > 0) {
@@ -388,6 +393,12 @@ public class TodoService {
     }
 
     public TodoOperationResult updateTaskField(long id, String field, String value) {
+        synchronized (timer) {
+            return updateTaskFieldLocked(id, field, value);
+        }
+    }
+
+    private TodoOperationResult updateTaskFieldLocked(long id, String field, String value) {
         if ("inProgress".equals(field)) {
             return new TodoOperationResult("Updated", timer.toggleTask(id, Boolean.parseBoolean(value)));
         }
@@ -457,6 +468,12 @@ public class TodoService {
      * task keeps its identity instead of being recreated.
      */
     public TodoOperationResult patchTask(Long id, Map<String, String> fields) {
+        synchronized (timer) {
+            return patchTaskLocked(id, fields);
+        }
+    }
+
+    private TodoOperationResult patchTaskLocked(Long id, Map<String, String> fields) {
         if (fields != null && (Boolean.parseBoolean(fields.get("complete")) ||
                 "false".equalsIgnoreCase(fields.get("inProgress")))) timer.stopTask(id);
         Optional<TodoItem> optItem = repository.findById(id);
@@ -488,9 +505,6 @@ public class TodoService {
                 item.setLongTerm(true);
             }
             TodoItem savedItem = saveTaskUpdate(item, wasComplete, fields == null ? Map.of() : fields);
-            if (fields != null && Boolean.parseBoolean(fields.get("inProgress")) && !savedItem.isComplete()) {
-                savedItem = timer.toggleTask(id, true);
-            }
             // Timeline writes are best-effort so a failed event row cannot skip
             // recurrence generation or deferred-clone cleanup below.
             try {
@@ -506,6 +520,9 @@ public class TodoService {
             String warning = null;
             if (completeChanged && wasComplete && !savedItem.isComplete()) {
                 warning = releaseDeferredClonesOrRestore(id, item, wasComplete, previousCompletedAt);
+            }
+            if (fields != null && Boolean.parseBoolean(fields.get("inProgress")) && !savedItem.isComplete()) {
+                savedItem = timer.toggleTask(id, true);
             }
             logger.info("Patched task {} with {} field(s)", id, fields == null ? 0 : fields.size());
             TodoOperationResult result = new TodoOperationResult("Updated", savedItem);
@@ -679,7 +696,9 @@ public class TodoService {
                 item.setLongTerm(Boolean.parseBoolean(value));
                 break;
             case "timeTaken":
-                item.setTimeTaken(Long.parseLong(value));
+                // Pre-upgrade tabs send absolute elapsed time after pausing or in
+                // a completion patch. Never overwrite server-accounted sessions.
+                if (!timer.hasSessions(item.getId())) item.setTimeTaken(Long.parseLong(value));
                 break;
             case "description":
                 item.setDescription(value.equals("null") ? null : value);
@@ -811,8 +830,11 @@ public class TodoService {
     }
 
     /** Preserve the existing completion response while retaining the task and its children. */
-    @Transactional
     public boolean deleteTask(Long id) {
+        return timer.retire(() -> recycleTask(id));
+    }
+
+    private boolean recycleTask(Long id) {
         timer.stopTask(id);
         Optional<TodoItem> optItem = repository.findById(id);
         if (optItem.isPresent()) {

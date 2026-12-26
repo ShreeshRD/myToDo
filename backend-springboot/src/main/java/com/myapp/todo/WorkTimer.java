@@ -39,6 +39,15 @@ public class WorkTimer {
     public record Active(String id, Long taskId, String ticketId, Long summaryId, String name,
                          long startedAt, long cutoff, long previousMs, long serverNow) {}
 
+    // Keep the monitor until commit, including project-wide and goal cleanup.
+    public synchronized <T> T retire(java.util.function.Supplier<T> action) {
+        return tx.execute(status -> action.get());
+    }
+
+    public boolean hasSessions(long taskId) {
+        return sessions.existsByTaskId(taskId);
+    }
+
     private WorkSession current() {
         return sessions.findByActiveSlot(1).orElse(null);
     }
@@ -72,7 +81,7 @@ public class WorkTimer {
         long previous;
         if (session.getTaskId() != null) {
             var task = tasks.findById(session.getTaskId()).orElse(null);
-            if (task == null) {
+            if (task == null || task.isComplete()) {
                 pause(session.getId());
                 return null;
             }

@@ -64,9 +64,13 @@ public class ProjectListService {
     private final TodoItemRepository tasks;
     @org.springframework.beans.factory.annotation.Autowired
     private TodoService todos;
+    @org.springframework.beans.factory.annotation.Autowired private WorkTimer timer;
 
-    @org.springframework.transaction.annotation.Transactional
     public synchronized List<String> edit(List<String> previous, List<String> names, String remove, boolean deleteIncomplete) {
+        return timer.retire(() -> editLocked(previous, names, remove, deleteIncomplete));
+    }
+
+    private List<String> editLocked(List<String> previous, List<String> names, String remove, boolean deleteIncomplete) {
         var current = repository.findById(1L).map(this::decode).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.CONFLICT));
         if (!current.equals(previous)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Reload projects");

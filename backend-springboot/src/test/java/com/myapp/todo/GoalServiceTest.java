@@ -40,6 +40,14 @@ class GoalServiceTest {
     @InjectMocks
     private GoalService goalService;
 
+    @Mock private WorkTimer timer;
+
+    @org.junit.jupiter.api.BeforeEach
+    void runRetirement() {
+        org.mockito.Mockito.lenient().when(timer.retire(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(0)).get());
+    }
+
     private Goal activeGoal() {
         Goal goal = new Goal("Run more");
         goal.setId(1L);

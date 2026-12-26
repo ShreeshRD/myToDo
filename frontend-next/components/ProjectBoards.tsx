@@ -15,7 +15,7 @@ type Draft = {
     estimatedMinutes: number | null; priority: number; checklist: Check[];
 };
 type Ticket = Draft & { id: string; ticketNumber: number; timeTaken: number };
-type Board = { id: string; project: string; enabled: boolean; tickets: Ticket[] };
+type Board = { id: string; project: string | null; archivedName?: string; enabled: boolean; tickets: Ticket[] };
 type BoardResponse = Omit<Board, 'tickets'> & { tickets: (Omit<Ticket, 'checklist'> & { checklist: string })[] };
 type Timer = { active: { id: string; ticketId: string } | null; elapsed: number; sync(): Promise<void> };
 
@@ -35,7 +35,7 @@ function TicketEditor({ draft, running, close, save, busy, error }: {
         setChecks(withEntry());
         setEntry('');
     }
-    return <dialog ref={dialog} aria-label="Ticket editor" onCancel={close}>
+    return <dialog ref={dialog} aria-label="Ticket editor" onCancel={event => busy ? event.preventDefault() : close()}>
         <form onSubmit={event => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
@@ -46,6 +46,7 @@ function TicketEditor({ draft, running, close, save, busy, error }: {
                 estimatedMinutes: Number(data.get('hours')) * 60 + Number(data.get('minutes')) || null
             });
         }}>
+            <fieldset disabled={busy}>
             <h2>{draft.id ? 'Edit ticket' : 'New ticket'}</h2>
             <label>Title<input autoFocus name="title" required pattern=".*\S.*" maxLength={200} defaultValue={draft.title}/></label>
             <label>Description<textarea name="notes" rows={4} defaultValue={draft.notes}/></label>
@@ -79,6 +80,7 @@ function TicketEditor({ draft, running, close, save, busy, error }: {
                 <button type="button" onClick={close}>Cancel</button>
                 <button className="pb-primary" disabled={busy}>Save ticket</button>
             </footer>
+            </fieldset>
         </form>
     </dialog>;
 }
@@ -109,14 +111,15 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     useEffect(() => {
         reload().catch(() => setError('Could not load boards. Please retry.'));
     }, [reload, active?.id]);
-    async function change(action: () => Promise<unknown>) {
+    async function change(action?: () => Promise<unknown>) {
         if (busy) return;
         setBusy(true);
         setError('');
         try {
-            await action();
+            await action?.();
             edit(undefined);
-            await Promise.all([reload(), refreshTasks(), sync()]);
+            const [, refreshed] = await Promise.all([reload(), refreshTasks(), sync()]);
+            if (refreshed === false) setError('Task lists could not be refreshed. Retry to sync them.');
         } catch {
             setError('Could not confirm changes. Check the latest board and try again.');
             await reload().catch(() => {});
@@ -142,7 +145,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                 })}>+ New ticket</button>
             </>}
         </header>
-        {error && !draft && <p role="alert">{error} <button onClick={() => change(reload)}>Retry</button></p>}
+        {error && !draft && <p role="alert">{error} <button onClick={() => change()}>Retry</button></p>}
         {!boards ? !error && <p>Loading boards...</p> : !board ? <div className="pb-empty">
                 <h2>No active boards</h2>
                 <p>Use Manage boards to create a software project{disabled.length > 0 ? ' or restore a disabled board' : ''} to get started.</p>
@@ -190,19 +193,28 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
             {error && <p role="alert">{error}</p>}
             {boards?.length === 0 && <p>No boards yet.</p>}
             {[true, false].map(enabled => {
-                const group = boards?.filter(b => b.enabled === enabled);
+                const group = boards?.filter(b => b.enabled === enabled && b.project !== null);
                 return group?.length ? <section key={String(enabled)}>
                     <h3>{enabled ? 'Active' : 'Disabled'}</h3>
                     {group.map(b => <div className="pb-row" key={b.id}>
                         <span>{b.project}</span>
                         <button disabled={busy} aria-label={(enabled ? 'Disable ' : 'Restore ') + b.project}
                             onClick={() => change(async () => {
-                                await configureBoard(b.project, !enabled);
-                                if (!enabled) select(b.project);
+                                await configureBoard(b.project!, !enabled);
+                                if (!enabled) select(b.project!);
                             })}>{enabled ? 'Disable' : 'Restore'}</button>
                     </div>)}
                 </section> : null;
             })}
+            {boards?.filter(b => b.project === null).map(b => <div className="pb-row" key={b.id}>
+                <span>{b.archivedName || 'Archived board'}</span>
+                <button disabled={busy || !name.trim() || duplicate} onClick={() => change(async () => {
+                    const next = name.trim();
+                    await configureBoard(next, true, b.id);
+                    select(next);
+                    setName('');
+                })}>Restore as {name.trim() || 'new project'}</button>
+            </div>)}
             {!!boards?.length && <small>Disabling a board pauses work and keeps its tickets.</small>}
         </dialog>
         {draft && <TicketEditor draft={draft} running={active?.ticketId === draft.id} close={() => edit(undefined)} save={save} busy={busy} error={error}/>}

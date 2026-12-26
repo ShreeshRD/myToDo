@@ -10,7 +10,7 @@ jest.mock('../../contexts/StopwatchContext', () => ({
 }));
 
 const board = { id: 'b', project: 'Work', enabled: true, tickets: [] };
-const refreshTasks = jest.fn();
+const refreshTasks = jest.fn().mockResolvedValue(true);
 const view = <ProjectBoards refreshTasks={refreshTasks}/>;
 
 beforeAll(() => {
@@ -35,6 +35,29 @@ test('enable a project and create a ticket with estimate and checklist', async (
         title: 'Deploy', estimatedMinutes: 135, status: 'TODO', checklist: [{title: 'Review', done: false}]
     })));
     await waitFor(() => expect(screen.queryByText('Save ticket')).toBeNull());
+});
+
+test('restore an archive only into a project with no board', async () => {
+    (getBoards as jest.Mock).mockResolvedValue([{...board, project: null, archivedName: 'Old', enabled: false}]);
+    render(view);
+    fireEvent.click(await screen.findByRole('button', {name: 'Manage boards'}));
+    fireEvent.change(screen.getByLabelText('Software project name'), {target: {value: 'Work'}});
+    fireEvent.click(screen.getByText('Restore as Work'));
+    await waitFor(() => expect(configureBoard).toHaveBeenCalledWith('Work', true, 'b'));
+    await waitFor(() => expect(screen.getByLabelText('Software project name').hasAttribute('disabled')).toBe(false));
+});
+
+test('refresh retry never repeats a committed board mutation', async () => {
+    (getBoards as jest.Mock).mockResolvedValue([board]);
+    (configureBoard as jest.Mock).mockClear();
+    refreshTasks.mockResolvedValueOnce(false);
+    render(view);
+    fireEvent.click(await screen.findByRole('button', {name: 'Manage boards'}));
+    fireEvent.click(screen.getByLabelText('Disable Work'));
+    fireEvent.click(screen.getByLabelText('Close board manager'));
+    fireEvent.click(await screen.findByText('Retry'));
+    await waitFor(() => expect(screen.queryByText('Retry')).toBeNull());
+    expect(configureBoard).toHaveBeenCalledTimes(1);
 });
 
 test('multiple in-progress cards share one timer without card controls', async () => {

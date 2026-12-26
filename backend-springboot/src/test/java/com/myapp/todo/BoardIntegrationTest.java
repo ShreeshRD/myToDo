@@ -43,8 +43,8 @@ class BoardIntegrationTest {
     @Test void globalTimerAndDailyHistory() throws Exception {
         now(-240000);
         projects.initialize(List.of("Web", "Other"));
-        assertThat(api.configure(new BoardController.Settings("Independent", true)).isEnabled()).isTrue();
-        var board = api.configure(new BoardController.Settings("Web", true));
+        assertThat(api.configure(new BoardController.Settings("Independent", true, null)).isEnabled()).isTrue();
+        var board = api.configure(new BoardController.Settings("Web", true, null));
         var first = status(board, null, TODO);
         assertThat(tasks.findByBoardId(board.getId())).isEmpty();
         first = status(board, first, IN_PROGRESS);
@@ -87,6 +87,8 @@ class BoardIntegrationTest {
         assertThat(tasks.findByBoardIdAndTaskDate(board.getId(), DAY.plusDays(1)).orElseThrow().getTimeTaken())
                 .isEqualTo(60000L);
         projects.rename("Web", "Portal");
+        projects.edit(List.of("Portal", "Other"), null, "Portal", false);
+        assertThat(api.list()).anyMatch(b -> "Web".equals(b.project()) && b.tickets().size() == 2);
         assertThat(tasks.findByBoardId(board.getId())).allMatch(t -> t.getName().equals("Web") && "None".equals(t.getCategory()));
         assertThat(timer.active()).isNull();
     }
@@ -123,6 +125,9 @@ class BoardIntegrationTest {
         assertThat(timer.active()).isNull();
         var finished = tasks.findById(task.getId()).orElseThrow();
         assertThat(finished.getTimeTaken()).isEqualTo(90000L);
+        todos.updateTaskField(task.getId(), "timeTaken", "999999");
+        todos.patchTask(task.getId(), java.util.Map.of("timeTaken", "1", "complete", "true"));
+        assertThat(tasks.findById(task.getId()).orElseThrow().getTimeTaken()).isEqualTo(90000L);
         assertThat(finished.isInProgress()).isFalse();
         assertThat(finished.isComplete()).isTrue();
     }

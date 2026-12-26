@@ -9,6 +9,7 @@ import org.springframework.data.repository.CrudRepository;
 public class ProjectBoard {
     @Id private String id;
     @Column(unique = true) private String project;
+    private String archivedName;
     private boolean enabled;
 }
 

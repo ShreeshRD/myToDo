@@ -22,6 +22,7 @@ public class WorkSession {
 
 @org.springframework.data.rest.core.annotation.RepositoryRestResource(exported = false)
 interface SessionRepository extends CrudRepository<WorkSession, String> {
+    boolean existsByTaskId(long taskId);
     Optional<WorkSession> findByActiveSlot(int slot);
     List<WorkSession> findBySummaryIdOrderByStartedAt(Long summaryId);
 }

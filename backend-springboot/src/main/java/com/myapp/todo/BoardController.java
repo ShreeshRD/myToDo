@@ -25,11 +25,11 @@ public class BoardController {
         this.json = json;
     }
 
-    public record Settings(String project, boolean enabled) {}
+    public record Settings(String project, boolean enabled, String archiveId) {}
     public record Check(String title, boolean done) {}
     public record Edit(String id, Long version, String title, String notes, int priority,
                        Integer estimatedMinutes, BoardTicket.Status status, List<Check> checklist, boolean resume) {}
-    public record Board(String id, String project, boolean enabled, List<BoardTicket> tickets) {}
+    public record Board(String id, String project, String archivedName, boolean enabled, List<BoardTicket> tickets) {}
 
     @GetMapping("/timer")
     public WorkTimer.Active active() { return timer.active(); }
@@ -41,17 +41,32 @@ public class BoardController {
     public List<Board> list() {
         timer.expire();
         return StreamSupport.stream(boards.findAll().spliterator(), false)
-                .filter(b -> b.getProject() != null)
-                .map(b -> new Board(b.getId(), b.getProject(), b.isEnabled(),
+                .map(b -> new Board(b.getId(), b.getProject(), b.getArchivedName(), b.isEnabled(),
                         b.isEnabled() ? tickets.findByBoardIdOrderByTicketNumber(b.getId()) : List.of()))
                 .toList();
     }
 
     @PutMapping
-    public synchronized ProjectBoard configure(@RequestBody Settings settings) {
+    public ProjectBoard configure(@RequestBody Settings settings) {
+        synchronized (timer) {
+            return configureLocked(settings);
+        }
+    }
+
+    private ProjectBoard configureLocked(Settings settings) {
         if (settings.project() == null || settings.project().isBlank() || settings.project().strip().length() > 255)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid software project name");
         String name = settings.project().strip();
+        if (settings.archiveId() != null) {
+            if (boards.findByProject(name).isPresent())
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Project already has a board");
+            var archived = boards.findById(settings.archiveId()).filter(b -> b.getProject() == null)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Archive unavailable"));
+            archived.setProject(name);
+            archived.setArchivedName(null);
+            archived.setEnabled(true);
+            return boards.save(archived);
+        }
         var board = boards.findByProject(name).orElseGet(() -> {
             var created = new ProjectBoard();
             created.setId(UUID.randomUUID().toString());
@@ -64,7 +79,14 @@ public class BoardController {
     }
 
     @PutMapping("/{boardId}/tickets")
-    public synchronized BoardTicket save(@PathVariable String boardId, @RequestBody Edit edit)
+    public BoardTicket save(@PathVariable String boardId, @RequestBody Edit edit)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        synchronized (timer) {
+            return saveLocked(boardId, edit);
+        }
+    }
+
+    private BoardTicket saveLocked(String boardId, Edit edit)
             throws com.fasterxml.jackson.core.JsonProcessingException {
         timer.expire();
         var board = boards.findById(boardId).filter(ProjectBoard::isEnabled)
