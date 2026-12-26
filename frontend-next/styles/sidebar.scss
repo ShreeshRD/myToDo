@@ -408,3 +408,25 @@ li.active {
 .dark li.active {
     background-color: #676767;
 }
+.sidebar {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    padding-bottom: 10px;
+}
+.sidebar__projects { overflow-y: auto; }
+.sidebar__bin {
+    margin: auto 10px 0 auto;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    font-size: 19px;
+    color: inherit;
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    &:hover, &[aria-current] { background: rgba(128,128,128,.24); }
+}

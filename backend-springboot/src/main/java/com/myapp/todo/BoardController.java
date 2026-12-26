@@ -15,22 +15,20 @@ public class BoardController {
     private final BoardRepository boards;
     private final TicketRepository tickets;
     private final WorkTimer timer;
-    private final ProjectListService projects;
     private final ObjectMapper json;
 
     public BoardController(BoardRepository boards, TicketRepository tickets, WorkTimer timer,
-                           ProjectListService projects, ObjectMapper json) {
+                           ObjectMapper json) {
         this.boards = boards;
         this.tickets = tickets;
         this.timer = timer;
-        this.projects = projects;
         this.json = json;
     }
 
     public record Settings(String project, boolean enabled) {}
     public record Check(String title, boolean done) {}
     public record Edit(String id, Long version, String title, String notes, int priority,
-                       Integer estimatedMinutes, BoardTicket.Status status, List<Check> checklist) {}
+                       Integer estimatedMinutes, BoardTicket.Status status, List<Check> checklist, boolean resume) {}
     public record Board(String id, String project, boolean enabled, List<BoardTicket> tickets) {}
 
     @GetMapping("/timer")
@@ -51,12 +49,13 @@ public class BoardController {
 
     @PutMapping
     public synchronized ProjectBoard configure(@RequestBody Settings settings) {
-        if (settings.project() == null || !projects.currentNames().contains(settings.project()))
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found");
-        var board = boards.findByProject(settings.project()).orElseGet(() -> {
+        if (settings.project() == null || settings.project().isBlank() || settings.project().strip().length() > 255)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid software project name");
+        String name = settings.project().strip();
+        var board = boards.findByProject(name).orElseGet(() -> {
             var created = new ProjectBoard();
             created.setId(UUID.randomUUID().toString());
-            created.setProject(settings.project());
+            created.setProject(name);
             return created;
         });
         if (!settings.enabled()) timer.pauseBoard(board.getId());
@@ -93,6 +92,6 @@ public class BoardController {
         ticket.setPriority(edit.priority());
         ticket.setEstimatedMinutes(edit.estimatedMinutes());
         ticket.setChecklist(json.writeValueAsString(edit.checklist() == null ? List.of() : edit.checklist()));
-        return timer.transition(board, ticket, edit.status());
+        return timer.transition(board, ticket, edit.status(), edit.resume());
     }
 }

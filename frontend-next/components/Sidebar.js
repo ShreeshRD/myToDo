@@ -142,13 +142,6 @@ function Sidebar({
             <FaRegStickyNote />
             <span> Scratchpad</span>
           </li>
-          <li className={viewPage === 'Recycle Bin' ? 'active' : ''}>
-            <button type="button" className="sidebar__nav-button" onClick={() => setViewPage('Recycle Bin')}
-              aria-current={viewPage === 'Recycle Bin' ? 'page' : undefined}>
-              <MdOutlineDelete />
-              <span>Recycle Bin</span>
-            </button>
-          </li>
         </ul>
         <div className="sidebar__projects">
           <div className="projects__header">
@@ -215,6 +208,11 @@ function Sidebar({
             ))}
           </ul>
         </div>
+        <button type="button" className="sidebar__bin" title="Recycle Bin" aria-label="Recycle Bin"
+          aria-current={viewPage === 'Recycle Bin' ? 'page' : undefined}
+          onClick={() => setViewPage('Recycle Bin')}>
+          <MdOutlineDelete aria-hidden="true" />
+        </button>
       </div>
 
       {showProjectManager && <ProjectManagerModal

@@ -69,3 +69,6 @@ None
 ### Recycle bin and rollback
 
 Never start a pre-recycle-bin JAR against a database upgraded to include deleted_at_ms. Older builds expose retained rows as active tasks and can permanently erase their history. Before upgrading, stop writers and keep a matching JAR and SQLite backup (including any committed WAL data). On failure keep the service offline and deploy a compatible fix. If a downgrade is essential, preserve the current database separately and restore the matched pre-upgrade pair only after accounting for later writes. This applies to both Windows and Linux.
+
+Software projects belong to boards independently of the to-do project list. New daily board summaries use category None.
+Switching timers preserves previous In progress tickets. Editing one only takes over the shared timer with explicit resume.

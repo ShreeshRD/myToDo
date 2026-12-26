@@ -6,6 +6,7 @@ import { RiCheckboxBlankCircleLine, RiCheckboxCircleFill } from "react-icons/ri"
 import { BsArrowRepeat } from "react-icons/bs";
 import AddIcon from "@mui/icons-material/Add";
 import DeleteIcon from '@mui/icons-material/Delete';
+import DoneTasks from "./DoneTasks";
 import CustomCheckbox from "./CustomCheckbox";
 import CustomContextMenu from "./CustomContextMenu";
 import DayCapacityBar from "./DayCapacityBar";
@@ -17,7 +18,7 @@ import { formatTaskDate, formatDateShort, formatTimeTaken } from "../lib/dateHel
 
 import { MdClose, MdDragIndicator } from 'react-icons/md';
 
-function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve }) {
+function ToDoDay({ tasks, done = [], overdueCount = 0, date, id, rows, saving, past, preview, fluid, dissolve }) {
     const { updateTask, removeTask, callPopup, openDetail, openPush, subtaskCounts } = useTasks();
     const { theme } = useUI();
     const { active, elapsed } = useStopwatch();
@@ -115,7 +116,7 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
                     checkedIcon={<RiCheckboxCircleFill className="checkbox_icon_checked" />}
                 />
                 <div className="task_label">
-                    <span className={task.complete ? 'strikethrough' : ''}>
+                    <span className={task.complete ? 'completed-title' : ''}>
                         {task.name}
                     </span>
                 </div>
@@ -156,7 +157,7 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
         <div className="tasks">
             <div className="todo_items_title"><b suppressHydrationWarning>{title}</b></div>
             {/* Overdue is not a dated day — it stays out of the 3h budget. */}
-            {id !== 100 && <DayCapacityBar tasks={tasks} />}
+            {id !== 100 && <DayCapacityBar tasks={[...tasks, ...done]} />}
             <Droppable droppableId={date} isCombineEnabled isDropDisabled={past}>
                 {(provided) => (
                     <div
@@ -222,6 +223,14 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
                                 }}
                             </Draggable>
                         ))}
+                        <DoneTasks tasks={done} total={tasks.length + done.length + overdueCount}>
+                            {task => (
+                                <div key={task.id} className={getTaskClassName(task)} onClick={() => openDetail(task)}
+                                    onContextMenu={e => handleContextMenu(e, task)}>
+                                    {taskBody(task)}
+                                </div>
+                            )}
+                        </DoneTasks>
                         {date !== "Overdue" ? (
                             <div className="footer_div">
                                 <button className={`tasks_footer ${theme}`} onClick={() => callPopup(date)}>
