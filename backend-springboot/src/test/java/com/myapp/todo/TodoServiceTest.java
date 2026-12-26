@@ -28,6 +28,9 @@ class TodoServiceTest {
     private TodoItemRepository repository;
 
     @Mock
+    private WorkTimer timer;
+
+    @Mock
     private TaskEventService taskEventService;
 
     @Mock

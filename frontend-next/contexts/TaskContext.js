@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import useTaskManagement from '../hooks/useTaskManagement';
 import { addTask, updateTaskFields, getSubtaskCounts } from "../service";
-import { startInProgressSession } from "../lib/inProgressTimer";
+import { timerChanged } from "../lib/inProgressTimer";
 import { useUI } from './UIContext';
 import { calculatePredecessor, calculatePredecessorUnfiltered } from '../lib/dragUtils';
 
@@ -121,6 +121,7 @@ export const TaskProvider = ({ children }) => {
     const closePush = () => setPushTaskItem(null);
 
     const handlePushed = async () => {
+        timerChanged();
         setPushTaskItem(null);
         await taskManagement.fetchTasks();
         refreshSubtaskCounts();
@@ -175,7 +176,7 @@ export const TaskProvider = ({ children }) => {
                 if (inProgress) {
                     task.inProgress = true;
                     await taskManagement.updateBackend(task.id, "inProgress", true);
-                    startInProgressSession(task.id);
+                    timerChanged();
                 }
 
                 if (timeTaken > 0) {

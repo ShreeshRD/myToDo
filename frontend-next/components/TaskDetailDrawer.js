@@ -376,7 +376,7 @@ function TaskDetailDrawer() {
     const effectiveEstimate = effectiveEstimateMinutes(task);
     // Offer to promote tracked time into the explicit estimate only while
     // no explicit estimate is set (fallback is already displayed either way).
-    const canUseTrackedAsEstimate = task.timeTaken > 0 && !(task.estimatedMinutes > 0);
+    const canUseTrackedAsEstimate = !task.boardId && task.timeTaken > 0 && !(task.estimatedMinutes > 0);
 
     const useTrackedAsEstimate = async () => {
         const minutes = Math.ceil(task.timeTaken / 60000);
@@ -441,13 +441,14 @@ function TaskDetailDrawer() {
 
             <div className="drawer-actions" style={{flexWrap: "wrap"}}>
                 <CopyTask key={task.id} id={task.id} />
+                {!task.boardId && (
                 <button
                     type="button"
                     className="drawer-edit"
                     onClick={() => callPopup(task.taskDate, task)}
                 >
                     Edit…
-                </button>
+                </button>) }
                 {!task.complete && (
                     <button
                         type="button"
@@ -462,7 +463,8 @@ function TaskDetailDrawer() {
             <div className="drawer-body">
                 <section className="drawer-section">
                     <h3>Notes</h3>
-                    <DescriptionEditor key={task.id} task={task} updateTask={updateTask} />
+                    {task.boardId ? <div style={{whiteSpace:'pre-wrap'}}>{task.description}</div>
+                        : <DescriptionEditor key={task.id} task={task} updateTask={updateTask} />}
                 </section>
 
                 <section className="drawer-section">

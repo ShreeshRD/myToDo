@@ -11,6 +11,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
+    List<TodoItem> findByInProgressTrue();
+    java.util.Optional<TodoItem> findByBoardIdAndTaskDate(String boardId, LocalDate taskDate);
+    List<TodoItem> findByBoardId(String boardId);
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("update TodoItem t set t.archivedProject = true where t.complete = true and t.category in :names")
     int archiveProjects(@Param("names") java.util.Set<String> names);

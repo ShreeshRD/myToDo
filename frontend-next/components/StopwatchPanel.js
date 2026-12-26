@@ -3,61 +3,35 @@
 import React, { useState } from 'react';
 import { useStopwatch } from '../contexts/StopwatchContext';
 import { useUI } from '../contexts/UIContext';
-import { FaPlay, FaPause, FaChevronDown, FaChevronUp } from 'react-icons/fa';
+import { FaPause, FaChevronDown, FaChevronUp } from 'react-icons/fa';
 import '../styles/StopwatchPanel.css';
 
-const formatTime = (ms) => {
-    const totalSeconds = Math.floor(ms / 1000);
-    const hours = Math.floor(totalSeconds / 3600);
-    const minutes = Math.floor((totalSeconds % 3600) / 60);
-    const seconds = totalSeconds % 60;
-
-    const pad = (n) => n.toString().padStart(2, '0');
-    if (hours > 0) {
-        return `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
-    }
-    return `${pad(minutes)}:${pad(seconds)}`;
+export const formatTime = ms => {
+    const seconds = Math.floor(ms / 1000);
+    const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
+    if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+    return parts.map(n => String(n).padStart(2, '0')).join(':');
 };
 
-const StopwatchPanel = () => {
-    const { stopwatches, toggleStopwatch } = useStopwatch();
+export default function StopwatchPanel() {
+    const { active, elapsed, pause } = useStopwatch();
     const { theme } = useUI();
-    const [isMinimized, setIsMinimized] = useState(false);
-
-    const activeIds = Object.keys(stopwatches);
-    if (activeIds.length === 0) return null;
-
+    const [small, setSmall] = useState(false);
+    if (!active) return null;
+    const time = formatTime(active.previousMs + elapsed);
     return (
-        <div className={`stopwatch-panel ${theme} ${isMinimized ? 'minimized' : ''}`}>
-            <div className="stopwatch-header" onClick={() => setIsMinimized(!isMinimized)}>
-                <span>Active Timers ({activeIds.length})</span>
-                {isMinimized ? <FaChevronUp /> : <FaChevronDown />}
-            </div>
-            {!isMinimized && (
-                <ul className="stopwatch-list">
-                    {activeIds.map(taskId => {
-                        const sw = stopwatches[taskId];
-                        return (
-                            <li key={taskId} className="stopwatch-item">
-                                <span className="stopwatch-task-name" title={sw.task.name}>
-                                    {sw.task.name}
-                                </span>
-                                <div className="stopwatch-controls">
-                                    <span className="stopwatch-time">{formatTime(sw.elapsedTime)}</span>
-                                    <button
-                                        className="stopwatch-btn"
-                                        onClick={() => toggleStopwatch(sw.task)}
-                                    >
-                                        {sw.isRunning ? <FaPause /> : <FaPlay />}
-                                    </button>
-                                </div>
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
+        <div className={`stopwatch-panel ${theme} ${small ? 'minimized' : ''}`}>
+            <button type="button" className="stopwatch-header" aria-expanded={!small}
+                style={{border: 0, background: 'transparent'}} onClick={() => setSmall(!small)}>
+                {small ? time : 'In progress'} {small ? <FaChevronUp /> : <FaChevronDown />}
+            </button>
+            {!small && <div className="stopwatch-item">
+                <span className="stopwatch-task-name" title={active.name}>{active.name}</span>
+                <div className="stopwatch-controls">
+                    <span className="stopwatch-time">{time}</span>
+                    <button className="stopwatch-btn" aria-label="Pause timer" onClick={pause}><FaPause /></button>
+                </div>
+            </div>}
         </div>
     );
-};
-
-export default StopwatchPanel;
+}

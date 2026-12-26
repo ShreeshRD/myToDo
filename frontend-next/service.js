@@ -75,6 +75,15 @@ class RequestQueue {
 
 const globalMutationQueue = new RequestQueue();
 
+export const getBoards = async () => (await axios.get(`${API_URL}/boards`)).data;
+export const getWorkTimer = async () => (await axios.get(`${API_URL}/boards/timer`)).data || null;
+export const pauseWorkTimer = id => globalMutationQueue.enqueue(() =>
+	axios.post(`${API_URL}/boards/timer/${id}/pause`));
+export const configureBoard = (project, enabled) => globalMutationQueue.enqueue(() =>
+	axios.put(`${API_URL}/boards`, {project, enabled}));
+export const saveTicket = (board, ticket) => globalMutationQueue.enqueue(() =>
+	axios.put(`${API_URL}/boards/${board}/tickets`, ticket));
+
 /**
  * Updates a specific field of a task
  * @param {number} id - Task ID

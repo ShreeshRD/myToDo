@@ -182,7 +182,7 @@ describe('useTaskManagement Hook', () => {
             expect(result.current.taskDays[today][0].complete).toBe(true);
             expect(result.current.taskDays[today][0].inProgress).toBe(false);
             expect(result.current.completedTasks[today][0].inProgress).toBe(false);
-            expect(mockUpdateField).toHaveBeenCalledWith(1, 'inProgress', false);
+            expect(mockUpdateField).not.toHaveBeenCalledWith(1, 'inProgress', false);
         });
 
         it('should update category without creating duplicate (Bug 417)', async () => {
@@ -448,80 +448,23 @@ describe('useTaskManagement Hook', () => {
             nowSpy.mockRestore();
         });
 
-        it('records timeTaken from the in-progress mark to completion', async () => {
-            mockGetTasks.mockResolvedValue({
-                itemsByDate: {
-                    [today]: [
-                        { id: 1, name: 'Timed Task', complete: false, taskDate: today, repeatType: 'NONE' },
-                    ]
-                }
-            });
-            mockUpdateField.mockResolvedValue({ id: 1 });
-
-            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
-
-            await waitFor(() => {
-                expect(result.current.taskDays[today]).toBeDefined();
-            });
-
-            await act(async () => {
-                result.current.updateTask(1, 'inProgress', true, today);
-            });
-            expect(mockUpdateField).toHaveBeenCalledWith(1, 'inProgress', true);
-
-            // Two minutes pass before the task is completed
-            nowSpy.mockReturnValue(baseNow + 120000);
-
-            await act(async () => {
-                result.current.updateTask(1, 'complete', true, today);
-            });
-
-            expect(mockUpdateField).toHaveBeenCalledWith(1, 'timeTaken', 120000);
-            expect(result.current.taskDays[today][0].timeTaken).toBe(120000);
-            expect(result.current.completedTasks[today][0].timeTaken).toBe(120000);
-        });
-
-        it('accumulates paused segments without double counting', async () => {
-            mockGetTasks.mockResolvedValue({
-                itemsByDate: {
-                    [today]: [
-                        { id: 2, name: 'Segmented Task', complete: false, taskDate: today, repeatType: 'NONE' },
-                    ]
-                }
-            });
-            mockUpdateField.mockResolvedValue({ id: 2 });
-
-            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
-
-            await waitFor(() => {
-                expect(result.current.taskDays[today]).toBeDefined();
-            });
-
-            // Run for 60s, then unmark in progress (pause)
-            await act(async () => {
-                result.current.updateTask(2, 'inProgress', true, today);
-            });
-            nowSpy.mockReturnValue(baseNow + 60000);
-            await act(async () => {
-                result.current.updateTask(2, 'inProgress', false, today);
-            });
-
-            expect(mockUpdateField).toHaveBeenCalledWith(2, 'timeTaken', 60000);
+        it('uses the server total and never writes a second client-side duration', async () => {
+            const task = {id:1, name:'Timed', taskDate:today, complete:false, inProgress:false};
+            mockGetTasks.mockResolvedValue({itemsByDate:{[today]:[task]}});
+            mockUpdateField.mockResolvedValueOnce({item:{...task, inProgress:true}})
+                .mockResolvedValueOnce({item:{...task, timeTaken:60000}})
+                .mockResolvedValueOnce({item:{...task, inProgress:true, timeTaken:60000}})
+                .mockResolvedValueOnce({item:{...task, complete:true, timeTaken:90000}});
+            const {result} = renderHook(() => useTaskManagement()) as unknown as {result:{current: TaskManagementHook}};
+            await waitFor(() => expect(result.current.taskDays[today]).toHaveLength(1));
+            for (const value of [true, false, true]) {
+                await act(async () => { await result.current.updateTask(1, 'inProgress', value, today); });
+            }
             expect(result.current.taskDays[today][0].timeTaken).toBe(60000);
-
-            // Resume immediately, run 30s more, then complete — total must be
-            // 90s (60 + 30), not the 150s a naive re-add would produce
-            await act(async () => {
-                result.current.updateTask(2, 'inProgress', true, today);
-            });
-            nowSpy.mockReturnValue(baseNow + 90000);
-            await act(async () => {
-                result.current.updateTask(2, 'complete', true, today);
-            });
-
-            expect(mockUpdateField).toHaveBeenCalledWith(2, 'timeTaken', 90000);
+            await act(async () => { await result.current.updateTask(1, 'complete', true, today); });
             expect(result.current.taskDays[today][0].timeTaken).toBe(90000);
             expect(result.current.completedTasks[today][0].timeTaken).toBe(90000);
+            expect(mockUpdateField).not.toHaveBeenCalledWith(1, 'timeTaken', expect.anything());
         });
 
         it('does not add time when completing a task that was never marked in progress', async () => {

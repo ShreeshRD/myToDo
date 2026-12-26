@@ -191,6 +191,7 @@ const ProjectManagerModal = ({
                 </> : (
                         <div className="pm-confirm-popup">
                             <h3>Delete &quot;{deleteConfirm}&quot;?</h3>
+                            <p>Deleting this project also removes access to its board and tickets. Disable the board instead to keep them available.</p>
                             <p>Completed tasks keep their project history. Incomplete tasks become unassigned unless you delete them below.</p>
 
                             <label className="pm-checkbox-label">
