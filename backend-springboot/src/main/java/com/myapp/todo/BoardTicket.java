@@ -22,6 +22,7 @@ public class BoardTicket {
     @Version private Long version;
 }
 
+@org.springframework.data.rest.core.annotation.RepositoryRestResource(exported = false)
 interface TicketRepository extends CrudRepository<BoardTicket, String> {
     List<BoardTicket> findByBoardIdOrderByTicketNumber(String boardId);
 }

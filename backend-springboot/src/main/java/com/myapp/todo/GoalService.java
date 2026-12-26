@@ -136,6 +136,8 @@ public class GoalService {
     }
 
     private void cleanupDraftRoadmapSteps(Long goalId) {
+        // A later restore may recover the task, but cannot resurrect a discarded step.
+        taskRepository.detachRecycledDrafts(goalId, java.time.LocalDate.now().toString());
         for (TodoItem step : taskRepository.findByGoalId(goalId)) {
             boolean isDraftStep = step.getRoadmapOrder() != null
                     && step.getTaskDate() == null

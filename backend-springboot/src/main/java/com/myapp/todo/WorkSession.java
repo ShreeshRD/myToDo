@@ -20,6 +20,7 @@ public class WorkSession {
     private Long endedAt;
 }
 
+@org.springframework.data.rest.core.annotation.RepositoryRestResource(exported = false)
 interface SessionRepository extends CrudRepository<WorkSession, String> {
     Optional<WorkSession> findByActiveSlot(int slot);
     List<WorkSession> findBySummaryIdOrderByStartedAt(Long summaryId);

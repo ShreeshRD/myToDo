@@ -39,9 +39,11 @@ test('keeps a failed restore available to retry', async () => {
 test('refreshes stale entries after another client restores a task', async () => {
     list.mockResolvedValueOnce([entry]).mockResolvedValue([]);
     restore.mockRejectedValueOnce({ response: { status: 410 } });
-    render(<RecycleBin refreshTasks={jest.fn()} />);
+    const refresh = jest.fn().mockResolvedValue(true);
+    render(<RecycleBin refreshTasks={refresh} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Restore Book tickets' }));
     await screen.findByText('Your Recycle Bin is empty');
+    expect(refresh).toHaveBeenCalledTimes(1);
     expect(list).toHaveBeenCalledTimes(2);
 });
 

@@ -12,6 +12,7 @@ public class ProjectBoard {
     private boolean enabled;
 }
 
+@org.springframework.data.rest.core.annotation.RepositoryRestResource(exported = false)
 interface BoardRepository extends CrudRepository<ProjectBoard, String> {
     java.util.Optional<ProjectBoard> findByProject(String project);
 }

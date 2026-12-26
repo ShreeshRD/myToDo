@@ -10,6 +10,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+@org.springframework.data.rest.core.annotation.RepositoryRestResource(exported = false)
 public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
     List<TodoItem> findByInProgressTrue();
     java.util.Optional<TodoItem> findByBoardIdAndTaskDate(String boardId, LocalDate taskDate);
@@ -22,16 +23,53 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
     int recycle(@Param("id") Long id, @Param("now") long now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(nativeQuery = true, value = "update todo_item set archived_project = true where complete = true and category in (:names) and deleted_at_ms is null")
+    @Query(nativeQuery = true, value = "update todo_item set archived_project = true where complete = true and category in (:names)")
     int archiveProjects(@Param("names") java.util.Set<String> names);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(nativeQuery = true, value = """
             update todo_item set category = :newName, archived_project = null
-            where category = :oldName and deleted_at_ms is null
+            where category = :oldName
             and (complete = false or coalesce(archived_project, false) = false)
             """)
     int renameProject(@Param("oldName") String oldName, @Param("newName") String newName);
+
+    @Modifying(flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update todo_item set category = 'None'
+            where category = :category and complete = false and deleted_at_ms is not null
+            """)
+    int unassignRecycled(@Param("category") String category);
+
+    @Modifying(flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update todo_item set goal_id = null, roadmap_order = null, task_date = :today, day_order = 1
+            where goal_id = :goal and deleted_at_ms is not null and roadmap_order is not null
+            and task_date is null and complete = false
+            """)
+    int detachRecycledDrafts(@Param("goal") Long goal, @Param("today") String today);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = """
+            update todo_item set roadmap_order = (select max(roadmap_order) from todo_item
+                where pushed_from_id = :id and deleted_at_ms is not null and complete = false)
+            where id = :id and roadmap_order is null and deleted_at_ms is null
+            """)
+    int reclaimRecycledStep(@Param("id") Long id);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            update todo_item set pushed_from_id = null, chain_root_id = null,
+                roadmap_order = case when complete = false then null else roadmap_order end
+            where pushed_from_id = :id and deleted_at_ms is not null
+            """)
+    int unlinkRecycledCopies(@Param("id") Long id);
+
+    @Transactional
+    default int releaseRecycledCopies(Long id) {
+        reclaimRecycledStep(id);
+        return unlinkRecycledCopies(id);
+    }
 
     List<TodoItem> findByCategoryAndCompleteFalse(String category);
 

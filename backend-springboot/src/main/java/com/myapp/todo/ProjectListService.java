@@ -92,6 +92,7 @@ public class ProjectListService {
             if (deleteIncomplete) todos.deleteTask(task.getId());
             else task.setCategory("None");
         }
+        tasks.unassignRecycled(remove);
         return save(current);
     }
 

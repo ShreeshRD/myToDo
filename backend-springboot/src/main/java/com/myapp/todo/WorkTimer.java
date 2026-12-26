@@ -135,8 +135,7 @@ public class WorkTimer {
         LocalDate day = Instant.ofEpochMilli(now).atZone(ZONE).toLocalDate();
         TodoItem summary = next == IN_PROGRESS ? tasks.findByBoardIdAndTaskDate(board.getId(), day).orElse(null) : null;
         int order = next == IN_PROGRESS && summary == null ?
-                tasks.findByTaskDate(day).stream().map(TodoItem::getDayOrder).filter(Objects::nonNull)
-                        .mapToInt(Integer::intValue).max().orElse(0) + 1 : 0;
+                TodoService.nextDayOrder(tasks.findByTaskDate(day)) : 0;
         return tx.execute(s -> {
             // SQLite's Hibernate ID allocator needs a separate writer. Allocate the
             // summary before this transaction acquires a read or write lock.

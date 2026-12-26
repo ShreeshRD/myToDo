@@ -23,6 +23,7 @@ class BoardIntegrationTest {
     @MockitoBean Clock clock;
     @Autowired BoardController api;
     @Autowired WorkTimer timer;
+    @Autowired RecycleBinService bin;
     @Autowired TodoService todos;
     @Autowired TodoItemRepository tasks;
     @Autowired TicketRepository tickets;
@@ -82,6 +83,21 @@ class BoardIntegrationTest {
         projects.rename("Web", "Portal");
         assertThat(tasks.findByBoardId(board.getId())).allMatch(t -> t.getName().equals("Portal"));
         assertThat(timer.active()).isNull();
+    }
+
+    @Test void restoringDoesNotChargeTimeSpentInTheBin() {
+        now(-120000);
+        var task = tasks.save(new TodoItem(DAY, 1, "Other", "Read"));
+        timer.toggleTask(task.getId(), true);
+        now(-60000);
+        todos.deleteTask(task.getId());
+        assertThat(timer.active()).isNull();
+        now(3600000);
+        var entry = bin.list().stream().filter(row -> task.getId().equals(row.id())).findFirst().orElseThrow();
+        bin.restore(entry.id(), entry.deletedAt());
+        var restored = tasks.findById(entry.id()).orElseThrow();
+        assertThat(restored.isInProgress()).isFalse();
+        assertThat(restored.getTimeTaken()).isEqualTo(60000L);
     }
 
     @Test void ordinaryTaskStopsAtMidnightAndCompletion() {
