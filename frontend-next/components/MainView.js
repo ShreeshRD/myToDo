@@ -141,7 +141,7 @@ function MainView() {
 							<CalendarView />
 						</>
 					) : viewPage === 'Boards' ? (
-						<ProjectBoards projects={projects} refreshTasks={fetchTasks} />
+						<ProjectBoards refreshTasks={fetchTasks} />
 					) : viewPage === 'Search' ? (
 						<Search />
 					) : viewPage === 'Recycle Bin' ? (

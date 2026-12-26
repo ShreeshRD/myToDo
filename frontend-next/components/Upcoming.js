@@ -145,10 +145,13 @@ function Upcoming() {
     const todayStr = dayjs().format('YYYY-MM-DD');
 
     const columns = {};
+    const done = {};
     if (overdueTasks.overdue.length) columns.Overdue = upcomingRows(overdueTasks.overdue);
     for (const date of dates) {
         const tasks = (date < todayStr ? completedTasks : taskDays)[date] || [];
-        columns[date] = upcomingRows([...tasks].sort((a,b) => a.dayOrder - b.dayOrder));
+        const sorted = [...tasks].sort((a,b) => a.dayOrder - b.dayOrder);
+        done[date] = sorted.filter(task => task.complete);
+        columns[date] = upcomingRows(sorted.filter(task => !task.complete));
     }
 
     if (pending) columns[pending.date] = pending.rows;
@@ -217,6 +220,8 @@ function Upcoming() {
                 {Object.entries(columns).map(([date,rows]) => (
                     <ToDoDay key={date} id={date === 'Overdue' ? 100 : dates.indexOf(date)}
                         date={date} rows={rows} dissolve={dissolve} preview={preview} fluid={fluid} saving={saving || stale} past={date !== 'Overdue' && date < todayStr}
+                        done={done[date]} overdueCount={date < todayStr
+                            ? overdueTasks.overdue.filter(task => task.taskDate === date).length : 0}
                         tasks={rows.filter(r => !r.handle).map(r => r.task)} />
                 ))}
             </div>

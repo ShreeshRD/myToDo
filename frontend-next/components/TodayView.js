@@ -5,6 +5,7 @@ import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import dayjs from 'dayjs';
 import { RiCheckboxBlankCircleLine, RiCheckboxCircleFill } from "react-icons/ri";
 import DeleteIcon from '@mui/icons-material/Delete';
+import DoneTasks from "./DoneTasks";
 import CustomCheckbox from "./CustomCheckbox";
 import CustomContextMenu from "./CustomContextMenu";
 import DayCapacityBar from "./DayCapacityBar";
@@ -93,12 +94,15 @@ function TodayView() {
             }));
     })();
 
+    const scheduled = taskDays[dayjs().format('YYYY-MM-DD')] || [];
+    const done = scheduled.filter(task => task.complete);
+
     // Every task scheduled today for the capacity bar: unassigned + all time
     // slots, deduped by id. Overdue tasks are not included (see render site).
     const todayBarTasks = (() => {
         const seen = new Set();
         const list = [];
-        [...todayTasks, ...Object.values(assignedTasks).flat()].forEach((task) => {
+        [...done, ...todayTasks, ...Object.values(assignedTasks).flat()].forEach((task) => {
             const key = String(task.id);
             if (seen.has(key)) return;
             seen.add(key);
@@ -139,6 +143,7 @@ function TodayView() {
         const sortedTasks = [...tasks].sort((a, b) => a.dayOrder - b.dayOrder);
 
         sortedTasks.forEach(task => {
+            if (task.complete) return;
             if (task.assignedTime && task.assignedTime !== "null") {
                 const timeStr = task.assignedTime.substring(0, 5); // HH:mm
 
@@ -149,7 +154,7 @@ function TodayView() {
                 const taskTime = dayjs(`${today}T${task.assignedTime}`);
                 const taskSlotEndTime = taskTime.add(90, 'minute');
 
-                if (!task.complete && taskSlotEndTime.isBefore(currentTime)) {
+                if (taskSlotEndTime.isBefore(currentTime)) {
                     overdue.push(task);
                 } else {
                     if (assigned[timeStr]) {
@@ -368,17 +373,15 @@ function TodayView() {
         return className;
     };
 
-    const renderTask = (task, index) => (
-        <Draggable isDragDisabled={!!task.boardId} key={task.id} draggableId={task.id.toString()} index={index}>
-            {(provided) => (
-                <div
+    const taskCard = (task, provided = {}) => (
+                <div key={task.id}
                     className={getTaskClassName(task)}
                     {...provided.draggableProps}
                     {...provided.dragHandleProps}
                     ref={provided.innerRef}
                     onClick={() => openDetail(task)}
                     onContextMenu={(e) => !task.complete && handleContextMenu(e, task)}
-                    style={{ ...provided.draggableProps.style, marginBottom: '8px' }}
+                    style={{ ...provided.draggableProps?.style, marginBottom: '8px' }}
                 >
                     <div className="todo_item_inner">
                         <CustomCheckbox disabled={!!task.boardId}
@@ -406,7 +409,7 @@ function TodayView() {
                             checkedIcon={<RiCheckboxCircleFill className="checkbox_icon_checked" />}
                         />
                         <div className="task_label">
-                            <span className={task.complete ? 'strikethrough' : ''}>
+                            <span className={task.complete ? 'completed-title' : ''}>
                                 {task.name}
                             </span>
                         </div>
@@ -441,7 +444,11 @@ function TodayView() {
                         </div>
                     )}
                 </div>
-            )}
+    );
+
+    const renderTask = (task, index) => (
+        <Draggable isDragDisabled={!!task.boardId} key={task.id} draggableId={task.id.toString()} index={index}>
+            {provided => taskCard(task, provided)}
         </Draggable>
     );
 
@@ -538,6 +545,9 @@ function TodayView() {
                                     </div>
                                 )}
                             </Droppable>
+                            <DoneTasks tasks={done} total={scheduled.length}>
+                                {task => taskCard(task)}
+                            </DoneTasks>
                         </div>
                     </div>
 

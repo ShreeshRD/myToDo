@@ -12,6 +12,7 @@ All files under `frontend-next/`.
 
 - The Recycle Bin lists recently deleted tasks across project filters. Restore uses the server's deletion timestamp, refreshes task lists, and leaves timers stopped. A task cannot be restored after seven days.
 
+- Today and Upcoming collect completed tasks in a collapsed Done section with completed/total counts by scheduled date. Keep them in capacity calculations and outside drag indices.
 - Today and Upcoming show a three-hour daily capacity bar. Green shows free time, orange shows pending work and turquoise shows completed work. Prefer `estimatedMinutes`, otherwise round positive `timeTaken` milliseconds up to whole minutes. Hide the bar when no tasks have either value. Exclude overdue tasks.
 
 - Next.js App Router (`app/` directory)
@@ -57,3 +58,7 @@ All files under `frontend-next/`.
 ## Child DOX Index
 
 None
+
+Boards use their own software project list from the boards API, independent of sidebar projects.
+Manage boards handles creation, disabling and restoration. Cards use the lane for status, with changes via drag and drop or the ticket editor.
+Multiple tickets can stay In progress. Show the running timer indicator without Start or Pause buttons. Switch timers via the ticket editor.

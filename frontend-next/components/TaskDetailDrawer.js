@@ -435,7 +435,7 @@ function TaskDetailDrawer() {
             aria-label="Task details"
         >
             <div className="drawer-header">
-                <h2 className={task.complete ? 'strikethrough' : ''}>{task.name}</h2>
+                <h2 className={task.complete ? 'completed-title' : ''}>{task.name}</h2>
                 <button className="drawer-close" onClick={closeDetail} aria-label="Close details">×</button>
             </div>
 

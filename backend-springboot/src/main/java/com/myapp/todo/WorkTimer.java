@@ -126,7 +126,7 @@ public class WorkTimer {
         if (start == running) return task;
         long now = clock.millis();
         return tx.execute(s -> {
-            if (active != null) close(active, now);
+            if (active != null) close(active, now, false);
             if (start) {
                 begin(id, null, null, now);
                 task.setInProgress(true);
@@ -136,11 +136,11 @@ public class WorkTimer {
         });
     }
 
-    public synchronized BoardTicket transition(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next) {
+    public synchronized BoardTicket transition(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next, boolean resume) {
         var active = current();
         long now = clock.millis();
         boolean running = active != null && ticket.getId().equals(active.getTicketId());
-        if (next == IN_PROGRESS && running) return tickets.save(ticket);
+        if (next == IN_PROGRESS && (running || (ticket.getStatus() == IN_PROGRESS && !resume))) return tickets.save(ticket);
         LocalDate day = Instant.ofEpochMilli(now).atZone(ZONE).toLocalDate();
         TodoItem summary = next == IN_PROGRESS ? tasks.findByBoardIdAndTaskDate(board.getId(), day).orElse(null) : null;
         int order = next == IN_PROGRESS && summary == null ?
@@ -150,7 +150,7 @@ public class WorkTimer {
             // summary before this transaction acquires a read or write lock.
             TodoItem daily = summary;
             if (next == IN_PROGRESS && daily == null) {
-                daily = new TodoItem(day, order, board.getProject(), board.getProject());
+                daily = new TodoItem(day, order, "None", board.getProject());
                 daily.setBoardId(board.getId());
                 daily.setComplete(true);
                 daily.setTimeTaken(0L);
@@ -162,7 +162,7 @@ public class WorkTimer {
                 daily = tasks.save(daily);
             }
             if (active != null && (running || next == IN_PROGRESS)) {
-                close(active, now);
+                close(active, now, false);
                 if (running) {
                     var stopped = tickets.findById(ticket.getId()).orElseThrow();
                     ticket.setTimeTaken(stopped.getTimeTaken());
@@ -193,6 +193,10 @@ public class WorkTimer {
     }
 
     private void close(WorkSession session, long now) {
+        close(session, now, true);
+    }
+
+    private void close(WorkSession session, long now, boolean pauseTicket) {
         long end = Math.max(session.getStartedAt(), Math.min(now, session.getCutoff()));
         long elapsed = end - session.getStartedAt();
         session.setEndedAt(end);
@@ -201,7 +205,7 @@ public class WorkTimer {
         if (session.getTicketId() != null) {
             var ticket = tickets.findById(session.getTicketId()).orElseThrow();
             ticket.setTimeTaken(ticket.getTimeTaken() + elapsed);
-            ticket.setStatus(PAUSED);
+            if (pauseTicket) ticket.setStatus(PAUSED);
             tickets.save(ticket);
             tasks.findById(session.getSummaryId()).ifPresent(summary -> {
                 summary.setTimeTaken(summary.getTimeTaken() + elapsed);
