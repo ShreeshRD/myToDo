@@ -32,15 +32,39 @@ export const StopwatchProvider = ({ children }) => {
 
     useEffect(() => {
         const pending = request.current;
-        const refresh = () => sync().catch(error => console.error('Timer sync failed', error));
+        let retry;
+        let disconnected = false;
+        const refresh = async () => {
+            clearTimeout(retry);
+            const result = sync();
+            const sequence = pending.sequence;
+            try {
+                await result;
+                if (sequence === pending.sequence) disconnected = false;
+            } catch (error) {
+                if (sequence !== pending.sequence) return;
+                if (!['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)) {
+                    console.error('Timer sync failed', error);
+                    return;
+                }
+                if (!disconnected) {
+                    disconnected = true;
+                    console.warn('Timer connection lost. Retrying automatically.');
+                    retry = setTimeout(refresh, 2000);
+                }
+            }
+        };
         refresh();
         const poll = setInterval(refresh, 15000);
         window.addEventListener('focus', refresh);
+        window.addEventListener('online', refresh);
         window.addEventListener('todo:timer', refresh);
         return () => {
             ++pending.sequence;
+            clearTimeout(retry);
             clearInterval(poll);
             window.removeEventListener('focus', refresh);
+            window.removeEventListener('online', refresh);
             window.removeEventListener('todo:timer', refresh);
         };
     }, [sync]);
@@ -52,7 +76,7 @@ export const StopwatchProvider = ({ children }) => {
             setElapsed(Math.max(0, Math.min(now, active.cutoff) - active.startedAt));
             if (now >= active.cutoff) {
                 clearInterval(tick);
-                sync().catch(console.error);
+                window.dispatchEvent(new Event('todo:timer'));
             }
         }, 1000);
         return () => clearInterval(tick);

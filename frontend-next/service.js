@@ -76,7 +76,7 @@ class RequestQueue {
 const globalMutationQueue = new RequestQueue();
 
 export const getBoards = async () => (await axios.get(`${API_URL}/boards`)).data;
-export const getWorkTimer = async () => (await axios.get(`${API_URL}/boards/timer`)).data || null;
+export const getWorkTimer = async () => (await axios.get(`${API_URL}/boards/timer`, { timeout: 10000 })).data || null;
 export const pauseWorkTimer = id => globalMutationQueue.enqueue(() =>
 	axios.post(`${API_URL}/boards/timer/${id}/pause`));
 /**
