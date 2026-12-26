@@ -84,6 +84,12 @@ export const configureBoard = (project, enabled) => globalMutationQueue.enqueue(
 export const saveTicket = (board, ticket) => globalMutationQueue.enqueue(() =>
 	axios.put(`${API_URL}/boards/${board}/tickets`, ticket));
 
+export const listRecycledTasks = async () =>
+	(await axios.get(`${API_URL}/recycle-bin`)).data;
+
+export const restoreTask = (id, deletedAt) => globalMutationQueue.enqueue(() =>
+	axios.post(`${API_URL}/recycle-bin/${id}/restore`, null, { params: { deletedAt } }));
+
 /**
  * Updates a specific field of a task
  * @param {number} id - Task ID

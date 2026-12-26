@@ -36,7 +36,7 @@ interface TaskManagementHook {
     overdueTasks: { overdue: Task[] };
     updateTask: (id: number | string, field: string, value: unknown, date: string) => Promise<{ warning: string | null; nextTask: Task | null }>;
     moveTask: (taskId: string, destDate: string, predecessorTaskId: string | null) => void;
-    removeTask: (taskId: number, date: string, update?: boolean) => Promise<void>;
+    removeTask: (taskId: number, date: string) => Promise<boolean>;
     fetchTasks: () => Promise<void>;
     [key: string]: unknown;
 }
@@ -385,6 +385,17 @@ describe('useTaskManagement Hook', () => {
     });
 
     describe('removeTask', () => {
+        it('removes completed tasks from both Today and the completed list', async () => {
+            const task = { id: 7, name: 'Done', taskDate: today, complete: true };
+            mockGetTasks.mockResolvedValue({ itemsByDate: { [today]: [task] } });
+            mockDeleteTask.mockResolvedValue(true);
+            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
+            await waitFor(() => expect(result.current.completedTasks[today]).toHaveLength(1));
+            await act(async () => { await result.current.removeTask(7, today); });
+            expect(result.current.taskDays[today]).toEqual([]);
+            expect(result.current.completedTasks[today]).toEqual([]);
+        });
+
         it('should remove incomplete task from taskDays', async () => {
             const mockTasks = {
                 itemsByDate: {

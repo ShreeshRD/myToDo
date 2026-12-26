@@ -14,12 +14,23 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
     List<TodoItem> findByInProgressTrue();
     java.util.Optional<TodoItem> findByBoardIdAndTaskDate(String boardId, LocalDate taskDate);
     List<TodoItem> findByBoardId(String boardId);
+
+    // Hibernate adds an undeclared alias to SQLite bulk updates with SQLRestriction.
+    // Use explicit SQL for these writes and enforce visibility in each statement.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update TodoItem t set t.archivedProject = true where t.complete = true and t.category in :names")
+    @Query(nativeQuery = true, value = "update todo_item set deleted_at_ms = :now, in_progress = false where id = :id and deleted_at_ms is null")
+    int recycle(@Param("id") Long id, @Param("now") long now);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(nativeQuery = true, value = "update todo_item set archived_project = true where complete = true and category in (:names) and deleted_at_ms is null")
     int archiveProjects(@Param("names") java.util.Set<String> names);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query("update TodoItem t set t.category = :newName, t.archivedProject = null where t.category = :oldName and (t.complete = false or coalesce(t.archivedProject, false) = false)")
+    @Query(nativeQuery = true, value = """
+            update todo_item set category = :newName, archived_project = null
+            where category = :oldName and deleted_at_ms is null
+            and (complete = false or coalesce(archived_project, false) = false)
+            """)
     int renameProject(@Param("oldName") String oldName, @Param("newName") String newName);
 
     List<TodoItem> findByCategoryAndCompleteFalse(String category);
@@ -41,7 +52,9 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
      */
     @Modifying
     @Transactional
-    @Query("UPDATE TodoItem t SET t.complete = true, t.completedAt = :completedAt, t.inProgress = false "
-            + "WHERE t.id = :id AND t.complete = false")
+    @Query(nativeQuery = true, value = """
+            update todo_item set complete = true, completed_at = :completedAt, in_progress = false
+            where id = :id and complete = false and deleted_at_ms is null
+            """)
     int markCompleteIfOpen(@Param("id") Long id, @Param("completedAt") LocalDateTime completedAt);
 }

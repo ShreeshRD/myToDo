@@ -10,6 +10,7 @@ import PushTaskPopup from "./PushTaskPopup";
 import Upcoming from "./Upcoming";
 import ProjectBoards from './ProjectBoards';
 import Search from "./Search";
+import RecycleBin from "./RecycleBin";
 import TodayView from "./TodayView";
 import GoalsView from "./GoalsView";
 import SkillsView from "./SkillsView";
@@ -143,6 +144,8 @@ function MainView() {
 						<ProjectBoards projects={projects} refreshTasks={fetchTasks} />
 					) : viewPage === 'Search' ? (
 						<Search />
+					) : viewPage === 'Recycle Bin' ? (
+						<RecycleBin refreshTasks={fetchTasks} />
 					) : viewPage === 'Goals' ? (
 						<GoalsView />
 					) : viewPage === 'Skills' ? (

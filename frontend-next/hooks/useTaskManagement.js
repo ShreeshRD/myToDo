@@ -308,50 +308,21 @@ const useTaskManagement = () => {
         }
     }
 
-    const removeTask = async (taskId, date, update = false) => {
-        const targetId = taskId ? taskId.toString() : '';
-
+    const removeTask = async (taskId) => {
         try {
-            const task_completed = await deleteTask(taskId);
+            await deleteTask(taskId);
             timerChanged();
-
-            if (task_completed) {
-                const newCompletedTasks = { ...completedTasks };
-                for (const d in newCompletedTasks) {
-                    newCompletedTasks[d] = newCompletedTasks[d].filter((task) => task.id.toString() !== targetId);
-                }
-                if (!update && date && newCompletedTasks[date]) {
-                    newCompletedTasks[date].forEach((task, index) => {
-                        task.dayOrder = index + 1;
-                        updateBackend(task.id, "dayOrder", index + 1);
-                    });
-                }
-                setCompletedTasks(newCompletedTasks);
-            }
-            else {
-                // Remove from overdue
-                setOverdueTasks(prevOverdue => ({
-                    ...prevOverdue,
-                    overdue: (prevOverdue.overdue || []).filter((task) => task.id.toString() !== targetId)
-                }));
-
-                // Remove from taskDays across all dates
-                setTaskDays(prevTaskDays => {
-                    const updatedTaskDays = { ...prevTaskDays };
-                    for (const d in updatedTaskDays) {
-                        updatedTaskDays[d] = updatedTaskDays[d].filter((task) => task.id.toString() !== targetId);
-                        if (!update && d === date) {
-                            updatedTaskDays[d].forEach((task, index) => {
-                                task.dayOrder = index + 1;
-                                updateBackend(task.id, "dayOrder", index + 1);
-                            });
-                        }
-                    }
-                    return updatedTaskDays;
-                });
-            }
+            // A completed task can be visible in multiple lists. Leave gaps in
+            // dayOrder so a restored task can return to its original position.
+            const withoutTask = days => Object.fromEntries(Object.entries(days).map(([key, tasks]) =>
+                [key, tasks.filter(task => String(task.id) !== String(taskId))]));
+            setTaskDays(withoutTask);
+            setCompletedTasks(withoutTask);
+            setOverdueTasks(withoutTask);
+            return true;
         } catch (error) {
             console.error(`Error deleting task with id ${taskId}:`, error);
+            return false;
         }
     };
 

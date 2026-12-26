@@ -14,6 +14,7 @@ import lombok.Setter;
 @Getter
 @Setter
 @Entity
+@org.hibernate.annotations.SQLRestriction("task_id not in (select t.id from todo_item t where t.deleted_at_ms is not null)")
 public class Subtask {
 
     @Id
