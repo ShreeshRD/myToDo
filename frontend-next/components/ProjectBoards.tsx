@@ -15,7 +15,7 @@ type Draft = {
     estimatedMinutes: number | null; priority: number; checklist: Check[];
 };
 type Ticket = Draft & { id: string; ticketNumber: number; timeTaken: number };
-type Board = { id: string; project: string; enabled: boolean; tickets: Ticket[] };
+type Board = { id: string; project: string | null; archivedName?: string; enabled: boolean; tickets: Ticket[] };
 type BoardResponse = Omit<Board, 'tickets'> & { tickets: (Omit<Ticket, 'checklist'> & { checklist: string })[] };
 type Timer = { active: { id: string; ticketId: string } | null; elapsed: number; sync(): Promise<void> };
 
@@ -34,7 +34,7 @@ function TicketEditor({ draft, close, save, busy, error }: {
         setChecks(withEntry());
         setEntry('');
     }
-    return <dialog ref={dialog} aria-label="Ticket editor" onCancel={close}>
+    return <dialog ref={dialog} aria-label="Ticket editor" onCancel={event => busy ? event.preventDefault() : close()}>
         <form onSubmit={event => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
@@ -45,6 +45,7 @@ function TicketEditor({ draft, close, save, busy, error }: {
                 estimatedMinutes: Number(data.get('hours')) * 60 + Number(data.get('minutes')) || null
             });
         }}>
+            <fieldset disabled={busy}>
             <h2>{draft.id ? 'Edit ticket' : 'New ticket'}</h2>
             <label>Title<input autoFocus name="title" required pattern=".*\S.*" maxLength={200} defaultValue={draft.title}/></label>
             <label>Description<textarea name="notes" rows={4} defaultValue={draft.notes}/></label>
@@ -76,6 +77,7 @@ function TicketEditor({ draft, close, save, busy, error }: {
                 <button type="button" onClick={close}>Cancel</button>
                 <button className="pb-primary" disabled={busy}>Save ticket</button>
             </footer>
+            </fieldset>
         </form>
     </dialog>;
 }
@@ -101,14 +103,15 @@ export default function ProjectBoards({ projects, refreshTasks }: { projects: st
     useEffect(() => {
         reload().catch(() => setError('Could not load boards. Please retry.'));
     }, [reload, active?.id, projects]);
-    async function change(action: () => Promise<unknown>) {
+    async function change(action?: () => Promise<unknown>) {
         if (busy) return;
         setBusy(true);
         setError('');
         try {
-            await action();
+            await action?.();
             edit(undefined);
-            await Promise.all([reload(), refreshTasks(), sync()]);
+            const [, refreshed] = await Promise.all([reload(), refreshTasks(), sync()]);
+            if (refreshed === false) setError('Task lists could not be refreshed. Retry to sync them.');
         } catch {
             setError('Could not confirm changes. Reopen the ticket to check its latest version.');
             await reload().catch(() => {});
@@ -134,12 +137,16 @@ export default function ProjectBoards({ projects, refreshTasks }: { projects: st
                 })}>+ New ticket</button>
             </>}
         </header>
-        {error && !draft && <p role="alert">{error} <button onClick={() => change(reload)}>Retry</button></p>}
+        {error && !draft && <p role="alert">{error} <button onClick={() => change()}>Retry</button></p>}
         {!boards ? !error && <p>Loading boards…</p> : !project ? <p>Create a project in the sidebar to get started.</p> :
             !board?.enabled ? <div className="pb-empty">
                 <h2>{project}</h2>
                 <p>Track tickets across days. Starting work adds a completed entry to Today with the time you spend.</p>
                 <button className="pb-primary" disabled={busy} onClick={() => change(() => configureBoard(project, true))}>Enable board</button>
+                {!board && boards.filter(b => b.project === null).map(b =>
+                    <p key={b.id}><button disabled={busy} onClick={() => change(() => configureBoard(project, true, b.id))}>
+                        Restore {b.archivedName || 'board'} ({b.id.slice(0, 6)}) into {project}
+                    </button></p>)}
             </div> :
             <div className="pb-lanes">{stages.map(status => {
                 const cards = board.tickets.filter(t => t.status === status);
@@ -151,7 +158,7 @@ export default function ProjectBoards({ projects, refreshTasks }: { projects: st
                     <h3>{labels[status]} <small>{cards.length}</small></h3>
                     {cards.map(t => <article key={t.id} draggable={!busy} onDragStart={e => e.dataTransfer.setData('text/plain', t.id)}>
                         <small>#{t.ticketNumber} · {priorities[t.priority]}</small>
-                        <button className="pb-title" onClick={() => edit(t)}>{t.title}</button>
+                        <button className="pb-title" disabled={busy} onClick={() => edit(t)}>{t.title}</button>
                         {!!t.checklist.length && <small>{t.checklist.filter(c => c.done).length}/{t.checklist.length} subtasks · </small>}
                         <small>{formatTimeTaken(t.timeTaken + (active?.ticketId === t.id ? elapsed : 0))}
                             {t.estimatedMinutes && ' / ' + formatMinutes(t.estimatedMinutes)}</small>

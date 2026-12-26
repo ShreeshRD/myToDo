@@ -72,8 +72,11 @@ public class ProjectListService {
     @org.springframework.beans.factory.annotation.Autowired
     private TodoService todos;
 
-    @org.springframework.transaction.annotation.Transactional
     public synchronized List<String> edit(List<String> previous, List<String> names, String remove, boolean deleteIncomplete) {
+        return timer.retire(() -> editLocked(previous, names, remove, deleteIncomplete));
+    }
+
+    private List<String> editLocked(List<String> previous, List<String> names, String remove, boolean deleteIncomplete) {
         var current = repository.findById(1L).map(this::decode).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.CONFLICT));
         if (!current.equals(previous)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Reload projects");
@@ -85,6 +88,7 @@ public class ProjectListService {
         boards.findByProject(remove).ifPresent(board -> {
             timer.pauseBoard(board.getId());
             board.setEnabled(false);
+            board.setArchivedName(remove);
             board.setProject(null);
             boards.save(board);
         });

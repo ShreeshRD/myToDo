@@ -12,6 +12,7 @@ export const StopwatchProvider = ({ children }) => {
     const [active, setActive] = useState(null);
     const [elapsed, setElapsed] = useState(0);
     const last = useRef();
+    const needsRefresh = useRef(false);
     const request = useRef({ sequence: 0 });
 
     const sync = useCallback(async () => {
@@ -23,7 +24,10 @@ export const StopwatchProvider = ({ children }) => {
         last.current = id;
         setActive(state ? { ...state, offset: state.serverNow - Date.now() } : null);
         setElapsed(state ? Math.max(0, state.serverNow - state.startedAt) : 0);
-        if (changed) await fetchTasks();
+        if (changed) needsRefresh.current = true;
+        if (needsRefresh.current && await fetchTasks() && seq === request.current.sequence) {
+            needsRefresh.current = false;
+        }
     }, [fetchTasks]);
 
     useEffect(() => {
