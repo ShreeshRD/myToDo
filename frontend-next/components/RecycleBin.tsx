@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useStopwatch } from '../contexts/StopwatchContext';
-import { clearInProgressSession } from '../lib/inProgressTimer';
+import { timerChanged } from '../lib/inProgressTimer';
 import { MdOutlineDelete, MdRestore } from 'react-icons/md';
 import { listRecycledTasks, restoreTask } from '../service';
 import '../styles/recycleBin.scss';
@@ -22,7 +21,6 @@ const timestamp = new Intl.DateTimeFormat(undefined, {
 });
 
 export default function RecycleBin({ refreshTasks }: { refreshTasks: () => Promise<boolean> }) {
-    const stopwatch = useStopwatch() as { removeStopwatch(id: number): void } | undefined;
     const [entries, setEntries] = useState<Entry[] | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
     const [attempt, setAttempt] = useState(0);
@@ -61,8 +59,7 @@ export default function RecycleBin({ refreshTasks }: { refreshTasks: () => Promi
             }
             setAttempt(n => n + 1);
         }
-        clearInProgressSession(entry.id);
-        stopwatch?.removeStopwatch(entry.id);
+        timerChanged();
         setEntries(rows => rows?.filter(row => row.id !== entry.id) ?? null);
         const refreshed = await refreshTasks().catch(() => false);
         if (gone) setNotice(refreshed ? 'This task expired or was already restored.' : 'Reload to refresh your task lists.');

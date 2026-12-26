@@ -8,6 +8,7 @@ import CreateTaskPopup from "./CreateTaskPopup";
 import TaskDetailDrawer from "./TaskDetailDrawer";
 import PushTaskPopup from "./PushTaskPopup";
 import Upcoming from "./Upcoming";
+import ProjectBoards from './ProjectBoards';
 import Search from "./Search";
 import RecycleBin from "./RecycleBin";
 import TodayView from "./TodayView";
@@ -139,6 +140,8 @@ function MainView() {
 							<Header theme={theme} useDate={completedDate} setDate={setCompletedDate} viewPage={viewPage} />
 							<CalendarView />
 						</>
+					) : viewPage === 'Boards' ? (
+						<ProjectBoards projects={projects} refreshTasks={fetchTasks} />
 					) : viewPage === 'Search' ? (
 						<Search />
 					) : viewPage === 'Recycle Bin' ? (

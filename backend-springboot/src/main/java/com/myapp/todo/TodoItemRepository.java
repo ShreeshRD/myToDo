@@ -12,6 +12,10 @@ import java.util.List;
 
 @org.springframework.data.rest.core.annotation.RepositoryRestResource(exported = false)
 public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
+    List<TodoItem> findByInProgressTrue();
+    java.util.Optional<TodoItem> findByBoardIdAndTaskDate(String boardId, LocalDate taskDate);
+    List<TodoItem> findByBoardId(String boardId);
+
     // Hibernate adds an undeclared alias to SQLite bulk updates with SQLRestriction.
     // Use explicit SQL for these writes and enforce visibility in each statement.
     @Modifying(clearAutomatically = true, flushAutomatically = true)

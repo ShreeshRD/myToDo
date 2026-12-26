@@ -59,6 +59,7 @@ public class UpcomingService {
         var source = day(move.from());
         var target = move.date().equals(move.from()) ? source : day(move.date());
         var anchor = source.stream().filter(t -> t.getId() == move.id()).findFirst().orElseThrow(this::stale);
+        if (anchor.getBoardId() != null) throw stale();
         if (!Objects.equals(anchor.getUpcomingGroup(), move.group())) throw stale();
         var moving = source.stream().filter(t -> t == anchor || (move.whole()
             && move.group().equals(t.getUpcomingGroup()) && !t.isComplete())).toList();

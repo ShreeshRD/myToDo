@@ -2,7 +2,7 @@ import CopyTask from './CopyTask';
 import React, { useEffect, useRef } from 'react';
 import '../styles/CustomContextMenu.css';
 
-const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleLongTerm, task, onEdit, onTimeMe, onPush }) => {
+const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleLongTerm, task, onEdit, onPush }) => {
     const menuRef = useRef(null);
 
     useEffect(() => {
@@ -36,13 +36,10 @@ const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleL
             <CopyTask key={task.id} id={task.id} menu onClose={onClose} />
             {!task.complete && <>
             <div className="menu-item" onClick={onMarkInProgress}>
-                {task.inProgress ? 'Unmark In Progress' : 'Mark In Progress'}
+                {task.inProgress ? 'Pause timer' : 'Start timer'}
             </div>
             <div className="menu-item" onClick={onToggleLongTerm}>
                 {task.longTerm ? 'Mark Short Term' : 'Mark Long Term'}
-            </div>
-            <div className="menu-item" onClick={onTimeMe}>
-                Time me
             </div>
             {onPush && (
                 <div className="menu-item" onClick={onPush}>
@@ -50,9 +47,9 @@ const CustomContextMenu = ({ x, y, visible, onClose, onMarkInProgress, onToggleL
                 </div>
             )}
             </>}
-            <div className="menu-item" onClick={onEdit}>
+            {!task.boardId && <div className="menu-item" onClick={onEdit}>
                 Edit
-            </div>
+            </div>}
         </div>
     );
 };

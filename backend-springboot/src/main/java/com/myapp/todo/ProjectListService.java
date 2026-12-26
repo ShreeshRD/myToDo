@@ -62,12 +62,21 @@ public class ProjectListService {
     }
 
     private final TodoItemRepository tasks;
+    @org.springframework.beans.factory.annotation.Autowired private BoardRepository boards;
+    @org.springframework.beans.factory.annotation.Autowired private WorkTimer timer;
+
+    public List<String> currentNames() {
+        return repository.findById(1L).map(this::decode).orElse(List.of());
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     private TodoService todos;
 
-    @org.springframework.transaction.annotation.Transactional
     public synchronized List<String> edit(List<String> previous, List<String> names, String remove, boolean deleteIncomplete) {
+        return timer.retire(() -> editLocked(previous, names, remove, deleteIncomplete));
+    }
+
+    private List<String> editLocked(List<String> previous, List<String> names, String remove, boolean deleteIncomplete) {
         var current = repository.findById(1L).map(this::decode).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.CONFLICT));
         if (!current.equals(previous)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Reload projects");
@@ -76,6 +85,13 @@ public class ProjectListService {
             return save(names);
         }
         if (!current.remove(remove) || "None".equals(remove)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+        boards.findByProject(remove).ifPresent(board -> {
+            timer.pauseBoard(board.getId());
+            board.setEnabled(false);
+            board.setArchivedName(remove);
+            board.setProject(null);
+            boards.save(board);
+        });
         for (var task : tasks.findByCategoryAndCompleteFalse(remove)) {
             if (deleteIncomplete) todos.deleteTask(task.getId());
             else task.setCategory("None");
@@ -97,6 +113,10 @@ public class ProjectListService {
         persist(names);
         tasks.archiveProjects(java.util.Set.of(newName));
         tasks.renameProject(oldName, newName);
+        boards.findByProject(oldName).ifPresent(board -> {
+            board.setProject(newName);
+            tasks.findByBoardId(board.getId()).forEach(summary -> summary.setName(newName));
+        });
         return names;
     }
 

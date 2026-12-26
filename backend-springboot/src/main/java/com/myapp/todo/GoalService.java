@@ -26,9 +26,12 @@ public class GoalService {
     private final TaskEventService taskEventService;
     private final SkillOccurrenceRepository skillOccurrenceRepository;
 
+    private final WorkTimer timer;
+
     public GoalService(GoalRepository repository, TodoItemRepository taskRepository,
             SubtaskService subtaskService, TaskEventService taskEventService,
-            SkillOccurrenceRepository skillOccurrenceRepository) {
+            SkillOccurrenceRepository skillOccurrenceRepository, WorkTimer timer) {
+        this.timer = timer;
         this.repository = repository;
         this.taskRepository = taskRepository;
         this.subtaskService = subtaskService;
@@ -120,8 +123,11 @@ public class GoalService {
      * dated or completed steps remain as normal goal tasks.
      * Transactional so draft cleanup rolls back with a failed goal save.
      */
-    @Transactional
     public GoalView complete(Long id) {
+        return timer.retire(() -> completeLocked(id));
+    }
+
+    private GoalView completeLocked(Long id) {
         Goal goal = find(id);
         if (goal.getStatus() != Goal.Status.COMPLETED) {
             if (goal.getMode() != Goal.Mode.ROADMAP) {
@@ -143,6 +149,7 @@ public class GoalService {
                     && step.getTaskDate() == null
                     && !step.isComplete();
             if (isDraftStep) {
+                timer.stopTask(step.getId());
                 taskRepository.deleteById(step.getId());
                 taskEventService.deleteForTask(step.getId());
                 subtaskService.deleteForTask(step.getId());

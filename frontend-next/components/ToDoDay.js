@@ -20,7 +20,7 @@ import { MdClose, MdDragIndicator } from 'react-icons/md';
 function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve }) {
     const { updateTask, removeTask, callPopup, openDetail, openPush, subtaskCounts } = useTasks();
     const { theme } = useUI();
-    const { toggleStopwatch, stopStopwatch } = useStopwatch();
+    const { active, elapsed } = useStopwatch();
     const title = formatTaskDate(date);
     const [contextMenu, setContextMenu] = React.useState({ visible: false, x: 0, y: 0, task: null });
     const [warnTask, setWarnTask] = React.useState(null);
@@ -84,13 +84,6 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
         openPush(task);
     };
 
-    const handleTimeMe = () => {
-        if (contextMenu.task) {
-            toggleStopwatch(contextMenu.task);
-        }
-        handleCloseContextMenu();
-    };
-
     const getTaskClassName = (task) => {
         let className = `todo_item_box ${theme}`;
         if (id === 100) className += ' overdue';
@@ -101,7 +94,7 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
 
     const taskBody = task => (<>
             <div className="todo_item_inner">
-                <CustomCheckbox
+                <CustomCheckbox disabled={!!task.boardId}
                     checked={task.complete}
                     onContextMenu={(e) => !task.complete && handlePushFromCheckbox(e, task)}
                     onChange={async (e) => {
@@ -114,7 +107,6 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
                             }
                         }
                         const result = await updateTask(task.id, "complete", newComplete, task.taskDate);
-                        if (newComplete && !result?.failed && !result?.cancelled) await stopStopwatch(task);
                         if (result?.warning) {
                             showRowWarning(task.id, result.warning);
                         }
@@ -127,18 +119,18 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
                         {task.name}
                     </span>
                 </div>
-                <button
+                {!task.boardId && <button
                     className="todo_delete"
                     title="Move to Recycle Bin"
                     aria-label={`Move ${task.name} to Recycle Bin`}
                     onClick={async (e) => {
                         e.stopPropagation();
-                        if (await removeTask(task.id, task.taskDate)) await stopStopwatch(task);
-                        else window.alert('Could not move task to the Recycle Bin. Please try again.');
+                        if (!await removeTask(task.id))
+                            window.alert('Could not move task to the Recycle Bin. Please try again.');
                     }}
                 >
                     <DeleteIcon className="todo_delete_icon" />
-                </button>
+                </button>}
             </div>
             <div className="task_infobar">
                 <span>
@@ -147,7 +139,7 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
                     {task.category && task.category !== 'None' && ` #${task.category}`}
                     {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 &&
                         ` • ${subtaskCounts[task.id].done}/${subtaskCounts[task.id].total}`}
-                    {task.complete && task.timeTaken > 0 && ` • ${formatTimeTaken(task.timeTaken)}`}
+                    {task.complete && (task.timeTaken > 0 || active?.summaryId === task.id) && ` • ${formatTimeTaken((task.timeTaken || 0) + (active?.summaryId === task.id ? elapsed : 0))}`}
                 </span>
                 {task.pushCount > 0 && (
                     <span className="push-badge">Pushed {task.pushCount}×</span>
@@ -173,7 +165,7 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
                         ref={provided.innerRef}
                     >
                         {rows.map(({ task, id: dragId, handle, grouped, last }, index) => (
-                            <Draggable key={dragId} draggableId={dragId} index={index} isDragDisabled={saving || past}>
+                            <Draggable key={dragId} draggableId={dragId} index={index} isDragDisabled={saving || past || !!task.boardId}>
                                 {(provided, snapshot) => {
                                 const lifted = fluid && snapshot.isDragging;
                                 const slide = preview?.date === date && preview.slide;
@@ -251,7 +243,6 @@ function ToDoDay({ tasks, date, id, rows, saving, past, preview, fluid, dissolve
                 onMarkInProgress={handleMarkInProgress}
                 onToggleLongTerm={handleToggleLongTerm}
                 onEdit={handleEdit}
-                onTimeMe={handleTimeMe}
                 onPush={handlePush}
             />
         </div >

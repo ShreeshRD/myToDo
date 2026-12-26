@@ -4,7 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import { useTasks } from '../contexts/TaskContext';
-import { useStopwatch } from '../contexts/StopwatchContext';
+
 import dayjs from 'dayjs';
 import TaskDetailPanel from "./TaskDetailPanel";
 import CustomCheckbox from "./CustomCheckbox";
@@ -12,7 +12,7 @@ import { RiCheckboxCircleFill, RiCheckboxBlankCircleLine } from "react-icons/ri"
 
 function CalendarView() {
     const { taskDays, completedTasks, overdueTasks, darkMode, updateTask, completedDate, setCompletedDate } = useTasks();
-    const { stopStopwatch } = useStopwatch();
+
 
     const initializedRef = useRef(false);
     const [selectedDate, setSelectedDate] = useState(new Date());
@@ -71,14 +71,12 @@ function CalendarView() {
     };
 
     const handleToggleTask = async (task) => {
-        const result = await updateTask(task.id, "complete", !task.complete, task.taskDate);
-        if (!task.complete && !result?.failed && !result?.cancelled) await stopStopwatch(task);
+        if (!task.boardId) await updateTask(task.id, "complete", !task.complete, task.taskDate);
     };
 
     const handleUncheckOverdueTask = async (task) => {
         // For overdue tasks, we just toggle the complete status
-        const result = await updateTask(task.id, "complete", !task.complete, task.taskDate);
-        if (!task.complete && !result?.failed && !result?.cancelled) await stopStopwatch(task);
+        if (!task.boardId) await updateTask(task.id, "complete", !task.complete, task.taskDate);
     };
 
     // Get count of overdue tasks

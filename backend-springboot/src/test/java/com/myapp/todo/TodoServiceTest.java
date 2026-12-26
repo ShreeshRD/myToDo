@@ -28,6 +28,9 @@ class TodoServiceTest {
     private TodoItemRepository repository;
 
     @Mock
+    private WorkTimer timer;
+
+    @Mock
     private TaskEventService taskEventService;
 
     @Mock
@@ -43,6 +46,8 @@ class TodoServiceTest {
 
     @BeforeEach
     void setUp() {
+        org.mockito.Mockito.lenient().when(timer.retire(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(call -> ((java.util.function.Supplier<?>) call.getArgument(0)).get());
         sampleItem = new TodoItem(LocalDate.now(), 1, "Work", "Test Task");
         sampleItem.setId(1L);
     }
@@ -623,6 +628,18 @@ class TodoServiceTest {
         assertEquals(2, result.size());
         assertEquals(2L, result.get(0).getId()); // undated first (nullsFirst)
         assertEquals(1L, result.get(1).getId());
+    }
+
+    @Test
+    void failedReopenDoesNotStartTimer() {
+        sampleItem.setComplete(true);
+        when(repository.findById(1L)).thenReturn(Optional.of(sampleItem));
+        when(repository.save(any(TodoItem.class))).thenReturn(sampleItem);
+        when(repository.findByPushedFromId(1L)).thenThrow(new IllegalStateException("cleanup failed"));
+        org.junit.jupiter.api.Assertions.assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> todoService.patchTask(1L, java.util.Map.of("complete", "false", "inProgress", "true")));
+        verify(timer, never()).toggleTask(1L, true);
+        assertTrue(sampleItem.isComplete());
     }
 
     @Test

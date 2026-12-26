@@ -7,6 +7,8 @@ import java.util.Map;
 
 @SpringBootApplication
 public class TodoApplication {
+	@org.springframework.context.annotation.Bean
+	java.time.Clock workClock() { return java.time.Clock.systemUTC(); }
 
 	public static void main(String[] args) {
 		String database = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")

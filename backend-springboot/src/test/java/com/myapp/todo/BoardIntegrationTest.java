@@ -1,0 +1,130 @@
+package com.myapp.todo;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import static com.myapp.todo.BoardTicket.Status.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.when;
+
+@ActiveProfiles("test")
+@SpringBootTest(properties = {
+    "spring.datasource.url=jdbc:sqlite:file:board_tests?mode=memory&cache=shared",
+    "spring.datasource.driverClassName=org.sqlite.JDBC",
+    "spring.jpa.database-platform=org.hibernate.community.dialect.SQLiteDialect"
+})
+class BoardIntegrationTest {
+    @MockitoBean Clock clock;
+    @Autowired BoardController api;
+    @Autowired WorkTimer timer;
+    @Autowired RecycleBinService bin;
+    @Autowired TodoService todos;
+    @Autowired TodoItemRepository tasks;
+    @Autowired TicketRepository tickets;
+    @Autowired ProjectListService projects;
+
+    private static final LocalDate DAY = LocalDate.of(2026, 12, 25);
+    private final long midnight = DAY.plusDays(1).atStartOfDay(WorkTimer.ZONE).toInstant().toEpochMilli();
+
+    private void now(long ms) { when(clock.millis()).thenReturn(midnight + ms); }
+
+    private BoardTicket status(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next) throws Exception {
+        return api.save(board.getId(), new BoardController.Edit(ticket == null ? null : ticket.getId(),
+                ticket == null ? null : ticket.getVersion(), "Build login", "Use SSO", 2, 90, next,
+                List.of(new BoardController.Check("Test", false))));
+    }
+
+    @Test void globalTimerAndDailyHistory() throws Exception {
+        now(-240000);
+        projects.initialize(List.of("Web", "Other"));
+        var board = api.configure(new BoardController.Settings("Web", true, null));
+        var first = status(board, null, TODO);
+        assertThat(tasks.findByBoardId(board.getId())).isEmpty();
+        first = status(board, first, IN_PROGRESS);
+        var original = timer.active();
+        var daily = tasks.findById(original.summaryId()).orElseThrow();
+        assertThat(daily.isComplete()).isTrue();
+        assertThat(daily.getName()).isEqualTo("Web");
+        assertThat(daily.getTaskDate()).isEqualTo(DAY);
+        assertThatThrownBy(() -> timer.toggleTask(daily.getId(), true)).isInstanceOf(RuntimeException.class);
+        now(-180000);
+        var second = status(board, null, IN_PROGRESS);
+        assertThat(tickets.findById(first.getId()).orElseThrow().getStatus()).isEqualTo(PAUSED);
+        timer.pause(original.id());
+        assertThat(timer.active().ticketId()).isEqualTo(second.getId());
+        now(-150000);
+        var normal = tasks.save(new TodoItem(DAY, 5, "Other", "Read"));
+        todos.updateTaskField(normal.getId(), "inProgress", "true");
+        assertThat(tasks.findById(daily.getId()).orElseThrow().getTimeTaken()).isEqualTo(90000L);
+        now(-90000);
+        first = status(board, tickets.findById(first.getId()).orElseThrow(), IN_PROGRESS);
+        assertThat(tasks.findById(normal.getId()).orElseThrow().getTimeTaken()).isEqualTo(60000L);
+        now(3600000);
+        timer.recover();
+        assertThat(timer.active()).isNull();
+        first = tickets.findById(first.getId()).orElseThrow();
+        assertThat(first.getTimeTaken()).isEqualTo(150000L);
+        assertThat(first.getStatus()).isEqualTo(PAUSED);
+        assertThat(tasks.findByBoardId(board.getId())).singleElement()
+                .extracting(TodoItem::getTimeTaken).isEqualTo(180000L);
+        first = status(board, first, IN_PROGRESS);
+        now(3660000);
+        first = status(board, first, DONE);
+        assertThat(first.getTimeTaken()).isEqualTo(210000L);
+        assertThat(tasks.findByBoardId(board.getId())).hasSize(2);
+        assertThat(tasks.findByBoardIdAndTaskDate(board.getId(), DAY.plusDays(1)).orElseThrow().getTimeTaken())
+                .isEqualTo(60000L);
+        projects.rename("Web", "Portal");
+        assertThat(tasks.findByBoardId(board.getId())).allMatch(t -> t.getName().equals("Portal"));
+        projects.edit(projects.currentNames(), null, "Portal", false);
+        assertThat(api.list()).anyMatch(b -> "Portal".equals(b.archivedName()) && !b.enabled());
+        api.configure(new BoardController.Settings("Other", true, board.getId()));
+        assertThat(api.list()).anyMatch(b -> "Other".equals(b.project()) && b.tickets().size() == 2);
+        assertThat(timer.active()).isNull();
+    }
+
+    @Test void restoringDoesNotChargeTimeSpentInTheBin() {
+        now(-120000);
+        var task = tasks.save(new TodoItem(DAY, 1, "Other", "Read"));
+        timer.toggleTask(task.getId(), true);
+        now(-60000);
+        todos.deleteTask(task.getId());
+        assertThat(timer.active()).isNull();
+        now(3600000);
+        var entry = bin.list().stream().filter(row -> task.getId().equals(row.id())).findFirst().orElseThrow();
+        bin.restore(entry.id(), entry.deletedAt());
+        var restored = tasks.findById(entry.id()).orElseThrow();
+        assertThat(restored.isInProgress()).isFalse();
+        assertThat(restored.getTimeTaken()).isEqualTo(60000L);
+    }
+
+    @Test void ordinaryTaskStopsAtMidnightAndCompletion() {
+        now(-60000);
+        var task = tasks.save(new TodoItem(DAY, 1, "Other", "Exercise"));
+        timer.toggleTask(task.getId(), true);
+        now(-30000);
+        timer.toggleTask(task.getId(), true);
+        now(7200000);
+        timer.expire();
+        timer.expire();
+        assertThat(timer.active()).isNull();
+        assertThat(tasks.findById(task.getId()).orElseThrow().getTimeTaken()).isEqualTo(60000L);
+        timer.toggleTask(task.getId(), true);
+        now(7230000);
+        todos.updateTaskField(task.getId(), "complete", "true");
+        assertThat(timer.active()).isNull();
+        var finished = tasks.findById(task.getId()).orElseThrow();
+        assertThat(finished.getTimeTaken()).isEqualTo(90000L);
+        todos.updateTaskField(task.getId(), "timeTaken", "999999");
+        todos.patchTask(task.getId(), java.util.Map.of("timeTaken", "1", "complete", "true"));
+        assertThat(tasks.findById(task.getId()).orElseThrow().getTimeTaken()).isEqualTo(90000L);
+        assertThat(finished.isInProgress()).isFalse();
+        assertThat(finished.isComplete()).isTrue();
+    }
+}

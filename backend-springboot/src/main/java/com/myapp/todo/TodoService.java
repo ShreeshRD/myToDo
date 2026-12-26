@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -35,6 +34,8 @@ public class TodoService {
 
     @Autowired
     private TodoItemRepository repository;
+
+    @Autowired private WorkTimer timer;
 
     @Autowired
     private TaskEventService taskEventService;
@@ -207,6 +208,12 @@ public class TodoService {
      * the next occurrence, and it keeps the repeat settings for later.
      */
     public PushResult pushTask(Long id, String reason, LocalDate destination) {
+        synchronized (timer) {
+            return pushTaskLocked(id, reason, destination);
+        }
+    }
+
+    private PushResult pushTaskLocked(Long id, String reason, LocalDate destination) {
         Optional<TodoItem> optItem = repository.findById(id);
         if (optItem.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Task not found");
@@ -225,6 +232,10 @@ public class TodoService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Destination date must be today or later");
         }
 
+        if (original.isInProgress()) {
+            timer.stopTask(id);
+            original = repository.findById(id).orElseThrow();
+        }
         int nextPushCount = (original.getPushCount() == null ? 0 : original.getPushCount()) + 1;
         Long previousChainRootId = original.getChainRootId();
         Integer previousRoadmapOrder = original.getRoadmapOrder();
@@ -253,7 +264,7 @@ public class TodoService {
         try {
             TodoItem savedOriginal = repository.save(original);
             recordBestEffort(() -> taskEventService.record(id, "PUSHED", "Pushed: " + trimmedReason,
-                    original.getTaskDate(), target));
+                    savedOriginal.getTaskDate(), target));
 
             TodoItem clone = new TodoItem(target, nextOrderFor(target), original.getCategory(), original.getName());
             clone.setPriority(original.getPriority());
@@ -369,7 +380,7 @@ public class TodoService {
     }
 
     private boolean isUntouchedClone(TodoItem clone) {
-        if (clone.isComplete() || Boolean.TRUE.equals(clone.getMovedInUpcoming())) {
+        if (clone.isComplete() || clone.isInProgress() || Boolean.TRUE.equals(clone.getMovedInUpcoming())) {
             return false;
         }
         if (clone.getTimeTaken() != null && clone.getTimeTaken() > 0) {
@@ -382,6 +393,16 @@ public class TodoService {
     }
 
     public TodoOperationResult updateTaskField(long id, String field, String value) {
+        synchronized (timer) {
+            return updateTaskFieldLocked(id, field, value);
+        }
+    }
+
+    private TodoOperationResult updateTaskFieldLocked(long id, String field, String value) {
+        if ("inProgress".equals(field)) {
+            return new TodoOperationResult("Updated", timer.toggleTask(id, Boolean.parseBoolean(value)));
+        }
+        if ("complete".equals(field) && Boolean.parseBoolean(value)) timer.stopTask(id);
         Optional<TodoItem> optItem = repository.findById(id);
         if (optItem.isEmpty()) {
             logger.warn("Attempted to update non-existent task with id: {}", id);
@@ -447,6 +468,14 @@ public class TodoService {
      * task keeps its identity instead of being recreated.
      */
     public TodoOperationResult patchTask(Long id, Map<String, String> fields) {
+        synchronized (timer) {
+            return patchTaskLocked(id, fields);
+        }
+    }
+
+    private TodoOperationResult patchTaskLocked(Long id, Map<String, String> fields) {
+        if (fields != null && (Boolean.parseBoolean(fields.get("complete")) ||
+                "false".equalsIgnoreCase(fields.get("inProgress")))) timer.stopTask(id);
         Optional<TodoItem> optItem = repository.findById(id);
         if (optItem.isEmpty()) {
             logger.warn("Attempted to patch non-existent task with id: {}", id);
@@ -461,7 +490,8 @@ public class TodoService {
             boolean completeChanged = false;
             if (fields != null) {
                 for (Map.Entry<String, String> entry : fields.entrySet()) {
-                    if ("practiceMinutes".equals(entry.getKey()) || "practiceRating".equals(entry.getKey())) continue;
+                    if ("practiceMinutes".equals(entry.getKey()) || "practiceRating".equals(entry.getKey())
+                            || "inProgress".equals(entry.getKey())) continue;
                     applyField(item, entry.getKey(), entry.getValue());
                     if ("complete".equals(entry.getKey())) {
                         completeChanged = true;
@@ -490,6 +520,9 @@ public class TodoService {
             String warning = null;
             if (completeChanged && wasComplete && !savedItem.isComplete()) {
                 warning = releaseDeferredClonesOrRestore(id, item, wasComplete, previousCompletedAt);
+            }
+            if (fields != null && Boolean.parseBoolean(fields.get("inProgress")) && !savedItem.isComplete()) {
+                savedItem = timer.toggleTask(id, true);
             }
             logger.info("Patched task {} with {} field(s)", id, fields == null ? 0 : fields.size());
             TodoOperationResult result = new TodoOperationResult("Updated", savedItem);
@@ -612,6 +645,9 @@ public class TodoService {
     }
 
     private void applyField(TodoItem item, String field, String rawValue) {
+        if (item.getBoardId() != null && !"dayOrder".equals(field)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Board history is read-only");
+        }
         String value = rawValue == null ? "null" : rawValue;
         switch (field) {
             case "taskName":
@@ -656,14 +692,13 @@ public class TodoService {
             case "assignedTime":
                 item.setAssignedTime(value.equals("null") ? null : java.time.LocalTime.parse(value));
                 break;
-            case "inProgress":
-                item.setInProgress(Boolean.parseBoolean(value));
-                break;
             case "longTerm":
                 item.setLongTerm(Boolean.parseBoolean(value));
                 break;
             case "timeTaken":
-                item.setTimeTaken(Long.parseLong(value));
+                // Pre-upgrade tabs send absolute elapsed time after pausing or in
+                // a completion patch. Never overwrite server-accounted sessions.
+                if (!timer.hasSessions(item.getId())) item.setTimeTaken(Long.parseLong(value));
                 break;
             case "description":
                 item.setDescription(value.equals("null") ? null : value);
@@ -795,11 +830,16 @@ public class TodoService {
     }
 
     /** Preserve the existing completion response while retaining the task and its children. */
-    @Transactional
     public boolean deleteTask(Long id) {
+        return timer.retire(() -> recycleTask(id));
+    }
+
+    private boolean recycleTask(Long id) {
+        timer.stopTask(id);
         Optional<TodoItem> optItem = repository.findById(id);
         if (optItem.isPresent()) {
             TodoItem item = optItem.get();
+            if (item.getBoardId() != null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Board history is read-only");
             repository.recycle(id, System.currentTimeMillis());
             logger.info("Moved task {} to recycle bin", id);
             return item.isComplete();

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import dayjs from 'dayjs';
 import { getTasks, updateField, updateTaskFields, deleteTask } from '../service';
-import { startInProgressSession, endInProgressSession, hasInProgressSession, clearInProgressSession } from '../lib/inProgressTimer';
+import { timerChanged } from '../lib/inProgressTimer';
 
 const useTaskManagement = () => {
     const [taskDays, setTaskDays] = useState([]);
@@ -139,29 +139,14 @@ const useTaskManagement = () => {
         const today = dayjs().format("YYYY-MM-DD");
         const isOverdue = date < today;
         const task = findTask(id);
+        if (task?.boardId && field !== 'dayOrder') return { failed: true };
         const logPractice = field === 'complete' && value === true && task?.skillId != null && !task.complete;
         let practice = {};
-        if (logPractice && (task.practiceOccurrenceId != null || (!task.timeTaken && !task.estimatedMinutes && !hasInProgressSession(id)))) {
+        if (logPractice && (task.practiceOccurrenceId != null || (!task.timeTaken && !task.estimatedMinutes && !task.inProgress))) {
             practice = await new Promise(resolve => setPracticeRequest({ resolve, name: task.name }));
             setPracticeRequest(null);
             if (!practice) return { cancelled: true };
         }
-
-        // Session timing: marking in progress starts a session; closing it
-        // (unmarking or completing) folds the elapsed wall time into timeTaken.
-        let closedTimeTaken = null;
-        if (field === "inProgress" && value === true) {
-            startInProgressSession(id);
-        } else if ((field === "inProgress" && value === false) || (field === "complete" && value === true)) {
-            const elapsed = endInProgressSession(id, logPractice);
-            if (elapsed !== null) {
-                const target = findTask(id);
-                if (target) {
-                    closedTimeTaken = (target.timeTaken || 0) + elapsed;
-                }
-            }
-        }
-        const timeTakenUpdate = closedTimeTaken !== null ? { timeTaken: closedTimeTaken } : {};
 
         const targetId = id ? id.toString() : '';
 
@@ -187,7 +172,7 @@ const useTaskManagement = () => {
                 // updateTask call would read stale state and re-apply it.
                 const markComplete = (task) =>
                     task.id.toString() === targetId
-                        ? { ...task, complete: true, inProgress: false, ...timeTakenUpdate }
+                        ? { ...task, complete: true, inProgress: false }
                         : task;
 
                 // Task is being marked as complete
@@ -218,7 +203,7 @@ const useTaskManagement = () => {
                         updatedCompletedTasks[date] = [];
                     }
                     if (!updatedCompletedTasks[date].some(t => t.id.toString() === targetId)) {
-                        updatedCompletedTasks[date].push({ ...taskToComplete, complete: true, inProgress: false, ...timeTakenUpdate });
+                        updatedCompletedTasks[date].push({ ...taskToComplete, complete: true, inProgress: false });
                     }
                     setCompletedTasks(updatedCompletedTasks);
                 }
@@ -253,7 +238,7 @@ const useTaskManagement = () => {
             if (isOverdue) {
                 const updatedOverdue = { ...overdueTasks };
                 updatedOverdue.overdue = (updatedOverdue.overdue || []).map(task =>
-                    task.id.toString() === targetId ? { ...task, [field]: value, ...timeTakenUpdate } : task
+                    task.id.toString() === targetId ? { ...task, [field]: value } : task
                 );
                 updatedOverdue.overdue = sortTasks(updatedOverdue.overdue);
                 setOverdueTasks(updatedOverdue);
@@ -262,31 +247,31 @@ const useTaskManagement = () => {
             const updatedTaskDays = { ...taskDays };
             for (const d in updatedTaskDays) {
                 updatedTaskDays[d] = updatedTaskDays[d].map((task) =>
-                    task.id.toString() === targetId ? { ...task, [field]: value, ...timeTakenUpdate } : task
+                    task.id.toString() === targetId ? { ...task, [field]: value } : task
                 );
             }
             setTaskDays(updatedTaskDays);
         }
 
-        // 2. Send to backend async
-        if (closedTimeTaken !== null && !logPractice) {
-            updateField(id, "timeTaken", closedTimeTaken)
-                .catch((error) => {
-                    console.error(`Error updating timeTaken for task ${id}:`, error);
-                });
-        }
+        // Persist the action; the server owns elapsed time.
         const mutation = logPractice
-            ? updateTaskFields(id, { complete: 'true', inProgress: 'false', ...timeTakenUpdate, ...practice })
+            ? updateTaskFields(id, { complete: 'true', inProgress: 'false', ...practice })
             : updateField(id, field, value);
         return mutation
             .then(async (result) => {
                 if (result?.status?.startsWith("Error")) throw new Error(result.status);
-                if (logPractice) clearInProgressSession(id);
-                // Persist inProgress clear alongside complete so refetch matches UI
+                if (field === 'inProgress' || field === 'complete') {
+                    timerChanged();
+                    if (result?.item) {
+                        const sync = days => Object.fromEntries(Object.entries(days).map(([key, tasks]) =>
+                            [key, tasks.map(t => String(t.id) === targetId ? { ...t, ...result.item }
+                                : field === 'inProgress' && value && t.inProgress ? { ...t, inProgress: false } : t)]));
+                        setTaskDays(sync);
+                        setOverdueTasks(sync);
+                        setCompletedTasks(sync);
+                    }
+                }
                 if (field === "complete" && value === true) {
-                    updateField(id, "inProgress", false).catch((error) => {
-                        console.error(`Error clearing inProgress for task ${id}:`, error);
-                    });
                     // Backend generates the next recurrence occurrence (or returns
                     // null when the rule is invalid / a duplicate already exists).
                     const nextTask = result?.nextTask ?? null;
@@ -308,7 +293,8 @@ const useTaskManagement = () => {
                 };
             })
             .catch((error) => {
-                if (logPractice) { fetchTasks(); window.alert("Could not log practice. Please try again."); }
+                if (field === 'inProgress' || field === 'complete') { timerChanged(); fetchTasks(); }
+                if (logPractice) { window.alert("Could not log practice. Please try again."); }
                 console.error(`Error updating task with id ${id}:`, error);
                 return { warning: null, nextTask: null, failed: true };
             });
@@ -325,7 +311,7 @@ const useTaskManagement = () => {
     const removeTask = async (taskId) => {
         try {
             await deleteTask(taskId);
-            clearInProgressSession(taskId);
+            timerChanged();
             // A completed task can be visible in multiple lists. Leave gaps in
             // dayOrder so a restored task can return to its original position.
             const withoutTask = days => Object.fromEntries(Object.entries(days).map(([key, tasks]) =>

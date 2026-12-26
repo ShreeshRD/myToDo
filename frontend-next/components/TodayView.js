@@ -38,7 +38,7 @@ const TIME_SLOTS = generateTimeSlots();
 function TodayView() {
     const { taskDays, updateTask, removeTask, callPopup, openDetail, openPush, subtaskCounts } = useTasks();
     const { theme, openGoal } = useUI();
-    const { toggleStopwatch, stopStopwatch } = useStopwatch();
+    const { active, elapsed } = useStopwatch();
     const [todayTasks, setTodayTasks] = useState([]);
     const [assignedTasks, setAssignedTasks] = useState({});
     const [overdueTasks, setOverdueTasks] = useState([]);
@@ -361,13 +361,6 @@ function TodayView() {
         openPush(task);
     };
 
-    const handleTimeMe = () => {
-        if (contextMenu.task) {
-            toggleStopwatch(contextMenu.task);
-        }
-        handleCloseContextMenu();
-    };
-
     const getTaskClassName = (task) => {
         let className = `todo_item_box ${theme}`;
         if (task.inProgress && !task.complete) className += ' in-progress';
@@ -376,7 +369,7 @@ function TodayView() {
     };
 
     const renderTask = (task, index) => (
-        <Draggable key={task.id} draggableId={task.id.toString()} index={index}>
+        <Draggable isDragDisabled={!!task.boardId} key={task.id} draggableId={task.id.toString()} index={index}>
             {(provided) => (
                 <div
                     className={getTaskClassName(task)}
@@ -388,7 +381,7 @@ function TodayView() {
                     style={{ ...provided.draggableProps.style, marginBottom: '8px' }}
                 >
                     <div className="todo_item_inner">
-                        <CustomCheckbox
+                        <CustomCheckbox disabled={!!task.boardId}
                             checked={task.complete}
                             onContextMenu={(e) => !task.complete && handlePushFromCheckbox(e, task)}
                             onChange={async (e) => {
@@ -401,7 +394,6 @@ function TodayView() {
                                     }
                                 }
                                 const result = await updateTask(task.id, "complete", newComplete, task.taskDate);
-                                if (newComplete && !result?.failed && !result?.cancelled) await stopStopwatch(task);
                                 if (result?.warning) {
                                     showRowWarning(task.id, result.warning);
                                 }
@@ -418,25 +410,25 @@ function TodayView() {
                                 {task.name}
                             </span>
                         </div>
-                        <button
+                        {!task.boardId && <button
                             className="todo_delete"
                             title="Move to Recycle Bin"
                             aria-label={`Move ${task.name} to Recycle Bin`}
                             onClick={async (e) => {
                                 e.stopPropagation();
-                                if (await removeTask(task.id, task.taskDate)) await stopStopwatch(task);
-                                else window.alert('Could not move task to the Recycle Bin. Please try again.');
+                                if (!await removeTask(task.id))
+                                    window.alert('Could not move task to the Recycle Bin. Please try again.');
                             }}
                         >
                             <DeleteIcon className="todo_delete_icon" />
-                        </button>
+                        </button>}
                     </div>
-                    {(task.complete && task.timeTaken > 0) || (subtaskCounts[task.id] && subtaskCounts[task.id].total > 0) || task.pushCount > 0 ? (
+                    {(task.complete && (task.timeTaken > 0 || active?.summaryId === task.id)) || (subtaskCounts[task.id] && subtaskCounts[task.id].total > 0) || task.pushCount > 0 ? (
                         <div className="task_infobar">
                             <span>
                                 {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 &&
                                     `${subtaskCounts[task.id].done}/${subtaskCounts[task.id].total} subtasks`}
-                                {task.complete && task.timeTaken > 0 && ` • ${formatTimeTaken(task.timeTaken)}`}
+                                {task.complete && (task.timeTaken > 0 || active?.summaryId === task.id) && ` • ${formatTimeTaken((task.timeTaken || 0) + (active?.summaryId === task.id ? elapsed : 0))}`}
                             </span>
                             {task.pushCount > 0 && (
                                 <span className="push-badge">Pushed {task.pushCount}×</span>
@@ -613,7 +605,6 @@ function TodayView() {
                 onMarkInProgress={handleMarkInProgress}
                 onToggleLongTerm={handleToggleLongTerm}
                 onEdit={handleEdit}
-                onTimeMe={handleTimeMe}
                 onPush={handlePush}
             />
         </div>

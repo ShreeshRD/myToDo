@@ -1,7 +1,7 @@
 'use client'
 
 import { FaRegCalendar, FaRegCalendarAlt } from "react-icons/fa";
-import { MdCalendarViewWeek, MdOutlineDelete } from "react-icons/md";
+import { MdCalendarViewWeek, MdViewKanban, MdOutlineDelete } from "react-icons/md";
 import AddIcon from "@mui/icons-material/Add";
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
@@ -105,6 +105,12 @@ function Sidebar({
           <li onClick={() => setViewPage('Calendar')} className={viewPage === 'Calendar' ? 'active' : ''}>
             <FaRegCalendarAlt />
             <span> Calendar</span>
+          </li>
+          <li className={viewPage === 'Boards' ? 'active' : ''}>
+            <button type="button" className="sidebar__nav-button" onClick={() => setViewPage('Boards')}
+              aria-current={viewPage === 'Boards' ? 'page' : undefined}>
+              <MdViewKanban /><span>Boards</span>
+            </button>
           </li>
           <li className={viewPage === 'Goals' ? 'active' : ''}>
             <button
