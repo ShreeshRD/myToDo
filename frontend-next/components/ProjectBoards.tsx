@@ -394,9 +394,9 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                         <span>{c.title}</span></label>
                                     <CheckPoints title={c.title} value={c.points} change={points => update(i,{points})}/>
                                     <TrashButton name={c.title} onClick={() => recycle(t,i)}/>
-                                    <button title="Pop out as a ticket" aria-label={'Pop out ' + c.title}
+                                    <button className="pb-pop" title="Pop out as a ticket" aria-label={'Pop out ' + c.title}
                                         onClick={() => change(() => popOutSubtask(board.id, t.id, t.version, i))}>
-                                        <MdOpenInNew/> Pop out</button>
+                                        <MdOpenInNew aria-hidden="true" size={16}/></button>
                                 </div>)}
                                 {children.map(child => <div className="pb-part" key={child.id}>
                                     <div className="pb-linked">
@@ -415,8 +415,8 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                         {stages.map(s => <option key={s} value={s}>{labels[s]}</option>)}
                                     </select>
                                     <TrashButton name={child.title} onClick={() => recycle(child)}/>
-                                    <button aria-label={'Pop out ' + child.title} onClick={() => save({...child,parentId:null})}>
-                                        <MdOpenInNew/> Pop out</button>
+                                    <button className="pb-pop" title="Pop out as a ticket" aria-label={'Pop out ' + child.title} onClick={() => save({...child,parentId:null})}>
+                                        <MdOpenInNew aria-hidden="true" size={16}/></button>
                                 </div>)}
                             </fieldset>}
                         </article>;

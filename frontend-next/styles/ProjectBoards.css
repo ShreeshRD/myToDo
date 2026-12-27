@@ -204,6 +204,7 @@
 .pb-part button { display: flex; gap: 4px; align-items: center; font-size: 12px; padding: 5px 0; }
 .pb-part .pb-child { display: block; font-size: 13px; }
 .pb-part button:hover { text-decoration: underline; }
+.pb-part button.pb-pop { width: 28px; justify-content: center; }
 .pb-part select, .project-boards form select.pb-check-points {
     width: fit-content;
     max-width: 100%;

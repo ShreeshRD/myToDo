@@ -56,7 +56,9 @@ test('expanded cards show points and can pop out a saved subtask', async () => {
     render(view);
     fireEvent.click(await screen.findByLabelText('Expand subtasks for Parent'));
     expect((screen.getByLabelText('Points for Write docs') as HTMLSelectElement).value).toBe('2');
-    fireEvent.click(screen.getByLabelText('Pop out Write docs'));
+    const pop = screen.getByLabelText('Pop out Write docs');
+    expect(pop.textContent).toBe('');
+    fireEvent.click(pop);
     await waitFor(() => expect(popOutSubtask).toHaveBeenCalledWith('b','p',2,0));
     await waitFor(() => expect(screen.getByLabelText('Parent').hasAttribute('disabled')).toBe(false));
 });
