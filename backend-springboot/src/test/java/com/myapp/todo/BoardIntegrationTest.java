@@ -37,12 +37,13 @@ class BoardIntegrationTest {
     private BoardTicket status(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next) throws Exception {
         return api.save(board.getId(), new BoardController.Edit(ticket == null ? null : ticket.getId(),
                 ticket == null ? null : ticket.getVersion(), "Build login", "Use SSO", 2, 90, next,
-                List.of(new BoardController.Check("Test", false))));
+                List.of(new BoardController.Check("Test", false)), false));
     }
 
     @Test void globalTimerAndDailyHistory() throws Exception {
         now(-240000);
         projects.initialize(List.of("Web", "Other"));
+        assertThat(api.configure(new BoardController.Settings("Independent", true, null)).isEnabled()).isTrue();
         var board = api.configure(new BoardController.Settings("Web", true, null));
         var first = status(board, null, TODO);
         assertThat(tasks.findByBoardId(board.getId())).isEmpty();
@@ -55,7 +56,10 @@ class BoardIntegrationTest {
         assertThatThrownBy(() -> timer.toggleTask(daily.getId(), true)).isInstanceOf(RuntimeException.class);
         now(-180000);
         var second = status(board, null, IN_PROGRESS);
-        assertThat(tickets.findById(first.getId()).orElseThrow().getStatus()).isEqualTo(PAUSED);
+        assertThat(tickets.findById(first.getId()).orElseThrow().getStatus()).isEqualTo(IN_PROGRESS);
+        assertThat(second.getStatus()).isEqualTo(IN_PROGRESS);
+        first = status(board, tickets.findById(first.getId()).orElseThrow(), IN_PROGRESS);
+        assertThat(timer.active().ticketId()).isEqualTo(second.getId());
         timer.pause(original.id());
         assertThat(timer.active().ticketId()).isEqualTo(second.getId());
         now(-150000);
@@ -63,7 +67,9 @@ class BoardIntegrationTest {
         todos.updateTaskField(normal.getId(), "inProgress", "true");
         assertThat(tasks.findById(daily.getId()).orElseThrow().getTimeTaken()).isEqualTo(90000L);
         now(-90000);
-        first = status(board, tickets.findById(first.getId()).orElseThrow(), IN_PROGRESS);
+        first = api.save(board.getId(), new BoardController.Edit(first.getId(), first.getVersion(),
+                first.getTitle(), first.getNotes(), 2, 90, IN_PROGRESS,
+                List.of(new BoardController.Check("Test", false)), true));
         assertThat(tasks.findById(normal.getId()).orElseThrow().getTimeTaken()).isEqualTo(60000L);
         now(3600000);
         timer.recover();
@@ -81,11 +87,9 @@ class BoardIntegrationTest {
         assertThat(tasks.findByBoardIdAndTaskDate(board.getId(), DAY.plusDays(1)).orElseThrow().getTimeTaken())
                 .isEqualTo(60000L);
         projects.rename("Web", "Portal");
-        assertThat(tasks.findByBoardId(board.getId())).allMatch(t -> t.getName().equals("Portal"));
-        projects.edit(projects.currentNames(), null, "Portal", false);
-        assertThat(api.list()).anyMatch(b -> "Portal".equals(b.archivedName()) && !b.enabled());
-        api.configure(new BoardController.Settings("Other", true, board.getId()));
-        assertThat(api.list()).anyMatch(b -> "Other".equals(b.project()) && b.tickets().size() == 2);
+        projects.edit(List.of("Portal", "Other"), null, "Portal", false);
+        assertThat(api.list()).anyMatch(b -> "Web".equals(b.project()) && b.tickets().size() == 2);
+        assertThat(tasks.findByBoardId(board.getId())).allMatch(t -> t.getName().equals("Web") && "None".equals(t.getCategory()));
         assertThat(timer.active()).isNull();
     }
 

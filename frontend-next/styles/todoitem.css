@@ -225,8 +225,26 @@
     cursor: pointer;
 }
 
-.strikethrough {
-    text-decoration: line-through;
+.completed-title {
+    opacity: 0.65;
+}
+
+.done-tasks > summary {
+    margin: 8px;
+    padding: 6px 0;
+    cursor: pointer;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.done-tasks > summary span {
+    margin-left: 4px;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.75;
+}
+
+.done-tasks .todo_item_box {
+    cursor: pointer;
 }
 
 /* Todo Item infobar

@@ -80,10 +80,11 @@
     border: 0;
     width: 100%;
 }
-.pb-title:hover { text-decoration: underline; }
-.pb-lanes .pb-row { margin-top: 14px; }
-.pb-lanes .pb-row :is(button,select) { font-size: 13px; padding: 6px; }
-.pb-lanes select { flex: 1; }
+.pb-lanes .pb-title:first-child { padding-top: 0; }
+.pb-lanes .pb-title:hover { text-decoration: none; }
+.pb-lanes .pb-row { margin-top: 6px; justify-content: space-between; flex-wrap: wrap; }
+.pb-lanes .pb-row button { font-size: 13px; padding: 6px; }
+
 .project-boards dialog {
     margin: auto;
     padding: 24px;
@@ -104,3 +105,27 @@
     .project-boards { padding: 14px; }
     .pb-lanes { grid-template-columns: repeat(5, minmax(240px,80%)); }
 }
+
+.project-boards select {
+    appearance: none;
+    padding-right: 30px;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+                      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 14px center, right 9px center;
+    background-size: 5px 5px;
+    background-repeat: no-repeat;
+}
+.project-boards select:hover { border-color: #788af5; }
+.pb-manager .pb-row { justify-content: space-between; }
+.pb-manager .pb-row span { overflow-wrap: anywhere; }
+.pb-manager section { margin-bottom: 18px; }
+.pb-manager section .pb-row { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.pb-manager h3 { font-size: 14px; opacity: .8; }
+.pb-manager small { opacity: .8; }
+.project-boards .pb-manager form {
+    margin: 20px 0;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 8px;
+}
+.project-boards .pb-manager form input:not([type=checkbox]) { margin: 0; }
+.pb-manager form small { grid-column: 1 / -1; }

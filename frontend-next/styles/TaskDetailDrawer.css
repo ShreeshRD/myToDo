@@ -446,7 +446,6 @@
 }
 
 .subtask-row.done .subtask-title {
-    text-decoration: line-through;
     opacity: 0.55;
 }
 
