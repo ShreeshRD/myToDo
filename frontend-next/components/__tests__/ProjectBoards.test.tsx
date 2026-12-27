@@ -1,10 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ProjectBoards from '../ProjectBoards';
-import { addBoardTickets, configureBoard, getBoards, saveTicket } from '../../service';
+import { popOutSubtask, addBoardTickets, configureBoard, getBoards, saveTicket } from '../../service';
 
 const mockSync = jest.fn();
-jest.mock('../../service', () => ({ addBoardTickets: jest.fn(), getBoards: jest.fn(), configureBoard: jest.fn(), saveTicket: jest.fn() }));
+jest.mock('../../service', () => ({ popOutSubtask: jest.fn(), addBoardTickets: jest.fn(), getBoards: jest.fn(), configureBoard: jest.fn(), saveTicket: jest.fn() }));
 jest.mock('../../contexts/StopwatchContext', () => ({
     useStopwatch: () => ({ active: { id: 'session', ticketId: 't' }, elapsed: 60000, sync: mockSync })
 }));
@@ -48,6 +48,30 @@ test('collapse a panel and bulk insert nonempty lines at its top', async () => {
     await waitFor(() => expect(screen.queryByLabelText('One item per line')).toBeNull());
 });
 
+test('expanded cards show points and can pop out a saved subtask', async () => {
+    (getBoards as jest.Mock).mockResolvedValue([{...board, tickets:[{
+        id:'p', version:2, title:'Parent', status:'TODO', timeTaken:0, ticketNumber:1,
+        checklist:JSON.stringify([{title:'Write docs',done:false,points:2}])
+    }]}]);
+    render(view);
+    fireEvent.click(await screen.findByLabelText('Expand subtasks for Parent'));
+    expect((screen.getByLabelText('Points for Write docs') as HTMLSelectElement).value).toBe('2');
+    fireEvent.click(screen.getByLabelText('Pop out Write docs'));
+    await waitFor(() => expect(popOutSubtask).toHaveBeenCalledWith('b','p',2,0));
+    await waitFor(() => expect(screen.getByLabelText('Parent').hasAttribute('disabled')).toBe(false));
+});
+
+test('grouped tickets appear under their parent and can change status independently', async () => {
+    const parent = {id:'p',version:1,title:'Parent',status:'TODO',timeTaken:0,ticketNumber:1,checklist:'[]'};
+    (getBoards as jest.Mock).mockResolvedValue([{...board,tickets:[parent,
+        {...parent,id:'c',parentId:'p',ticketNumber:2,title:'Child',status:'PAUSED'}]}]);
+    render(view);
+    fireEvent.click(await screen.findByLabelText('Expand subtasks for Parent'));
+    fireEvent.change(screen.getByLabelText('Status for Child'), {target:{value:'DONE'}});
+    await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b',expect.objectContaining({id:'c',parentId:'p',status:'DONE'})));
+    await waitFor(() => expect(screen.getByLabelText('Parent').hasAttribute('disabled')).toBe(false));
+});
+
 test('enable a project and create a ticket with estimate and checklist', async () => {
 
     (getBoards as jest.Mock).mockResolvedValueOnce([]).mockResolvedValue([board]);
@@ -58,12 +82,12 @@ test('enable a project and create a ticket with estimate and checklist', async (
     expect(configureBoard).toHaveBeenCalledWith('Work', true);
     fireEvent.click(await screen.findByRole('button', {name: 'Add item to Todo'}));
     expect(screen.queryByLabelText('Status')).toBeNull();
-    for (const [label,value] of [['Title','Deploy'],['Points','30'],['New subtask','Review']]) {
+    for (const [label,value] of [['Title','Deploy'],['Points','30'],['New subtask','Review'],['Points for new subtask','3']]) {
         fireEvent.change(screen.getByLabelText(label), { target: {value} });
     }
     fireEvent.click(screen.getByText('Save ticket'));
     await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b', expect.objectContaining({
-        title: 'Deploy', estimatedMinutes: 30, status: 'TODO', checklist: [{title: 'Review', done: false}]
+        title: 'Deploy', estimatedMinutes: 30, status: 'TODO', checklist: [{title: 'Review', done: false, points: 3}]
     })));
     await waitFor(() => expect(screen.queryByText('Save ticket')).toBeNull());
 });

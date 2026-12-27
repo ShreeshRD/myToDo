@@ -45,7 +45,7 @@
 }
 .pb-header .pb-row { flex-wrap: wrap; }
 .pb-header .pb-row:last-child { justify-content: flex-end; }
-.pb-header select { max-width: 55%; }
+.pb-header select { max-width: 55%; border-radius: 8px; text-overflow: ellipsis; }
 .content.hidden .pb-header .pb-row:first-child { padding-left: max(40px, 6vh); }
 @container (max-width: 750px) {
     .pb-header { grid-template-columns: minmax(0,1fr); }
@@ -106,7 +106,7 @@
 .pb-lane-head button:hover { background: #808eb933; color: inherit; }
 .pb-lanes .pb-count {
     background: var(--lane);
-    margin-top: 8px;
+    margin-top: 1px;
     padding: 4px 12px;
     color: var(--action);
     font-size: 12px;
@@ -125,35 +125,107 @@
     border-radius: 0 0 6px 6px;
 }
 .pb-lanes small { font-variant-numeric: tabular-nums; }
-.pb-lanes .pb-card {
+.pb-ticket {
+    background: color-mix(in srgb, var(--dot) 5%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--dot) 18%, var(--line));
+    border-radius: 8px;
+    margin-bottom: 8px;
+    box-shadow: 0 2px 4px #11193608;
+    overflow: hidden;
+}
+.pb-ticket:hover, .pb-ticket:focus-within { border-color: color-mix(in srgb, var(--dot) 55%, var(--line)); }
+.pb-ticket button {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+.pb-ticket button:focus-visible { outline: 2px solid #8297ff; outline-offset: -2px; }
+.pb-ticket button:disabled { opacity: 1; }
+.pb-ticket .pb-card {
     display: block;
     width: 100%;
-    text-align: left;
-    box-shadow: 0 2px 4px #11193608;
-    border-radius: 6px;
-    padding: 12px;
-    margin-bottom: 8px;
-    overflow-wrap: anywhere;
+    padding: 11px 12px;
+    border-radius: 7px;
 }
 .pb-card:active { cursor: grabbing; }
-.pb-card small { opacity: .78; }
-.pb-card .pb-title { display: block; font-size: 16px; font-weight: 600; padding: 6px 0; }
+.pb-card small { opacity: .78; font-size: 12px; }
+.pb-card .pb-title { display: block; font-size: 14px; font-weight: 600; line-height: 1.42; padding-top: 4px; }
 .pb-card .pb-title:first-child { padding-top: 0; }
-.pb-card .pb-row { margin-top: 6px; justify-content: space-between; }
-.project-boards .pb-check { padding: 4px 0; border-bottom: 1px solid var(--line); }
-.pb-check label, .pb-check button { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.pb-card .pb-row { margin-top: 7px; justify-content: space-between; }
+.pb-ticket .pb-expand {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--line);
+    font-size: 12px;
+    width: 100%;
+}
+.pb-expand svg { font-size: 17px; }
+.pb-expand[aria-expanded=true] svg { transform: rotate(180deg); }
+.pb-meter { margin-left: auto; width: 30%; height: 4px; border-radius: 4px; background: var(--line); }
+.pb-meter span { display: block; border-radius: inherit; height: 100%; background: var(--dot); }
+.pb-details { margin: 0; padding: 0 10px; border: 0; min-width: 0; }
+.pb-part {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+    padding: 10px 0;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+}
+.pb-part label, .pb-part .pb-child { grid-column: 1 / -1; }
+.pb-part button { display: flex; gap: 4px; align-items: center; font-size: 12px; padding: 5px 0; }
+.pb-part .pb-child { display: block; font-size: 13px; }
+.pb-part button:hover { text-decoration: underline; }
+.pb-part select, .project-boards form select.pb-check-points {
+    width: fit-content;
+    max-width: 100%;
+    margin: 0;
+    font-size: 12px;
+    padding: 5px 27px 5px 7px;
+    border-radius: 6px;
+}
+.project-boards form select.pb-check-points { flex-shrink: 0; }
+.project-boards form select { text-overflow: ellipsis; }
+.project-boards form .pb-row:has(input[aria-label="New subtask"]) { flex-wrap: wrap; }
+.project-boards form input[aria-label="New subtask"] { flex: 1 1 130px; }
+.project-boards .pb-check, .pb-grouped { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.pb-grouped { justify-content: space-between; overflow-wrap: anywhere; }
+.project-boards .pb-check, .project-boards .pb-grouped { flex-wrap: wrap; }
+.pb-check label, .pb-check button, .pb-part label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .project-boards input[type=checkbox] {
-    appearance: auto;
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
     flex: 0 0 18px;
     width: 18px;
     height: 18px;
     padding: 0;
     margin: 0;
-    accent-color: #6774ea;
+    border: 1.5px solid #8996b0;
+    border-radius: 6px;
+    background: transparent;
     vertical-align: middle;
     cursor: pointer;
+    transition: background-color 100ms, border-color 100ms;
 }
-.pb-check input:checked + span { opacity: .6; }
+.project-boards input[type=checkbox]:hover { border-color: #8592ff; box-shadow: 0 0 0 3px #8191ef24; }
+.project-boards input[type=checkbox]:checked { border-color: #5867da; background: #5867da; }
+.project-boards input[type=checkbox]:checked::after {
+    content: '';
+    width: 4px;
+    height: 9px;
+    border: solid white;
+    border-width: 0 2px 2px 0;
+    transform: translateY(-1px) rotate(45deg);
+}
+.project-boards input:checked + span { opacity: .7; }
 .project-boards .pb-check button { background: transparent; border: 0; font-size: 13px; padding: 7px; }
 .pb-check button svg { font-size: 18px; }
 .pb-check button:hover { color: #e94861; background: #e9486114; }
@@ -170,7 +242,7 @@
     border-radius: 16px;
 }
 .project-boards dialog::backdrop { background: #070e24a6; }
-.project-boards form fieldset { display: grid; gap: 14px; font-size: 14px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.project-boards form fieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; font-size: 14px; border: 0; padding: 0; margin: 0; min-width: 0; }
 .project-boards label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .project-boards form :is(input:not([type=checkbox]),textarea,select) { display: block; width: 100%; margin-top: 4px; }
 .project-boards footer { justify-content: flex-end; }

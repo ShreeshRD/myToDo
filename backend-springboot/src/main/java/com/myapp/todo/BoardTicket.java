@@ -11,6 +11,7 @@ public class BoardTicket {
     public enum Status { BACKLOG, TODO, IN_PROGRESS, PAUSED, DONE }
     @Id private String id;
     private String boardId;
+    private String parentId;
     private int ticketNumber;
     private String title;
     @Column(columnDefinition = "TEXT") private String notes;

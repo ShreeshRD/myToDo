@@ -30,9 +30,9 @@ public class BoardController {
     }
 
     public record Settings(String project, boolean enabled, String archiveId) {}
-    public record Check(String title, boolean done) {}
+    public record Check(String title, boolean done, Integer points) {}
     public record Edit(String id, Long version, String title, String notes, int priority,
-                       Integer estimatedMinutes, BoardTicket.Status status, List<Check> checklist, boolean resume) {}
+                       Integer estimatedMinutes, BoardTicket.Status status, List<Check> checklist, boolean resume, String parentId) {}
     public record Board(String id, String project, String archivedName, boolean enabled, List<BoardTicket> tickets,
                         Map<String, Long> doneCounts) {}
 
@@ -124,6 +124,48 @@ public class BoardController {
         }
     }
 
+    public record PopOut(long version, int index) {}
+
+    @PostMapping("/{boardId}/tickets/{id}/pop-out")
+    public BoardTicket popOut(@PathVariable String boardId, @PathVariable String id, @RequestBody PopOut request)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        synchronized (timer) {
+            timer.expire();
+            var board = boards.findById(boardId).filter(ProjectBoard::isEnabled)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            var parent = tickets.findById(id).filter(t -> boardId.equals(t.getBoardId()))
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            if (parent.getVersion() != request.version())
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ticket changed");
+            var checks = new java.util.ArrayList<>(List.of(json.readValue(parent.getChecklist(), Check[].class)));
+            if (request.index() < 0 || request.index() >= checks.size())
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid subtask");
+            var check = checks.remove(request.index());
+            var remaining = json.writeValueAsString(checks);
+            var existing = tickets.findByBoardIdOrderByTicketNumber(boardId);
+            var child = new BoardTicket();
+            child.setId(UUID.randomUUID().toString());
+            child.setBoardId(boardId);
+            child.setTicketNumber(existing.size() + 1);
+            child.setTitle(check.title());
+            child.setNotes("");
+            child.setChecklist("[]");
+            if (check.points() != null) child.setEstimatedMinutes(switch (check.points()) {
+                case 1 -> 10;
+                case 2 -> 30;
+                case 3 -> 60;
+                default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid points");
+            });
+            var next = check.done() ? BoardTicket.Status.DONE : BoardTicket.Status.TODO;
+            child.setLaneOrder(firstPosition(existing, next, Location.TOP, 1));
+            return timer.retire(() -> {
+                parent.setChecklist(remaining);
+                tickets.save(parent);
+                return timer.transition(board, child, next, false, List.of());
+            });
+        }
+    }
+
     @PutMapping("/{boardId}/tickets")
     public BoardTicket save(@PathVariable String boardId, @RequestBody Edit edit)
             throws com.fasterxml.jackson.core.JsonProcessingException {
@@ -141,7 +183,8 @@ public class BoardController {
                 edit.status() == null || edit.priority() < 0 || edit.priority() > 3 ||
                 (edit.estimatedMinutes() != null && edit.estimatedMinutes() < 1) ||
                 (edit.checklist() != null && edit.checklist().stream().anyMatch(
-                        c -> c == null || c.title() == null || c.title().isBlank())))
+                        c -> c == null || c.title() == null || c.title().isBlank() || c.title().length() > 200 ||
+                                (c.points() != null && (c.points() < 1 || c.points() > 3)))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid ticket");
         BoardTicket ticket;
         var existing = tickets.findByBoardIdOrderByTicketNumber(boardId);
@@ -156,7 +199,14 @@ public class BoardController {
             if (!ticket.getVersion().equals(edit.version()))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Ticket changed");
         }
-        if (ticket.getStatus() != edit.status()) {
+        // Only top-level tickets on this board can own other tickets.
+        if (edit.parentId() != null && (edit.parentId().equals(ticket.getId())
+                || existing.stream().noneMatch(t -> edit.parentId().equals(t.getId()) && t.getParentId() == null)
+                || existing.stream().anyMatch(t -> ticket.getId().equals(t.getParentId()))))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid parent ticket");
+        boolean detached = ticket.getParentId() != null && edit.parentId() == null;
+        ticket.setParentId(edit.parentId());
+        if (ticket.getStatus() != edit.status() || detached) {
             var location = edit.status() == BoardTicket.Status.DONE ? Location.TOP : Location.BOTTOM;
             ticket.setLaneOrder(firstPosition(existing, edit.status(), location, 1));
         }

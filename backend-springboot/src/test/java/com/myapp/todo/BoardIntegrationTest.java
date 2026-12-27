@@ -37,7 +37,7 @@ class BoardIntegrationTest {
     private BoardTicket status(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next) throws Exception {
         return api.save(board.getId(), new BoardController.Edit(ticket == null ? null : ticket.getId(),
                 ticket == null ? null : ticket.getVersion(), "Build login", "Use SSO", 2, 90, next,
-                List.of(new BoardController.Check("Test", false)), false));
+                List.of(new BoardController.Check("Test", false, null)), false, null));
     }
 
     @Test void countsOnlyTransitionsAndRetainsHistoryOnDisabledBoards() throws Exception {
@@ -78,6 +78,28 @@ class BoardIntegrationTest {
                 .doneCounts()).containsEntry(DAY.toString(), 2L);
     }
 
+    @Test void popOutAndRegroupPreservePointsAndIdentity() throws Exception {
+        now(-120000);
+        var board = api.configure(new BoardController.Settings("Grouping", true, null));
+        var parent = api.save(board.getId(), new BoardController.Edit(null, null, "Main", "", 0, null,
+                TODO, List.of(new BoardController.Check("Child", false, 2)), false, null));
+        var request = new BoardController.PopOut(parent.getVersion(), 0);
+        var child = api.popOut(board.getId(), parent.getId(), request);
+        assertThat(child.getEstimatedMinutes()).isEqualTo(30);
+        assertThat(child.getStatus()).isEqualTo(TODO);
+        assertThat(tickets.findById(parent.getId()).orElseThrow().getChecklist()).isEqualTo("[]");
+        assertThatThrownBy(() -> api.popOut(board.getId(), parent.getId(), request))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var grouped = api.save(board.getId(), new BoardController.Edit(child.getId(), child.getVersion(), "Child",
+                "Notes", 2, 30, PAUSED, List.of(), false, parent.getId()));
+        assertThat(grouped.getParentId()).isEqualTo(parent.getId());
+        var restored = api.save(board.getId(), new BoardController.Edit(grouped.getId(), grouped.getVersion(),
+                "Child", grouped.getNotes(), 2, 30, PAUSED, List.of(), false, null));
+        assertThat(restored.getId()).isEqualTo(child.getId());
+        assertThat(restored.getNotes()).isEqualTo("Notes");
+        assertThat(restored.getParentId()).isNull();
+    }
+
     @Test void globalTimerAndDailyHistory() throws Exception {
         now(-240000);
         projects.initialize(List.of("Web", "Other"));
@@ -107,7 +129,7 @@ class BoardIntegrationTest {
         now(-90000);
         first = api.save(board.getId(), new BoardController.Edit(first.getId(), first.getVersion(),
                 first.getTitle(), first.getNotes(), 2, 90, IN_PROGRESS,
-                List.of(new BoardController.Check("Test", false)), true));
+                List.of(new BoardController.Check("Test", false, null)), true, null));
         assertThat(tasks.findById(normal.getId()).orElseThrow().getTimeTaken()).isEqualTo(60000L);
         now(3600000);
         timer.recover();

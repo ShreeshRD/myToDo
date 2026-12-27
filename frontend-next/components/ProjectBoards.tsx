@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MdAdd, MdPlaylistAdd, MdChevronLeft, MdChevronRight, MdDeleteOutline } from 'react-icons/md';
-import { addBoardTickets, configureBoard, getBoards, saveTicket } from '../service';
+import { MdAdd, MdOpenInNew, MdExpandMore, MdPlaylistAdd, MdChevronLeft, MdChevronRight, MdDeleteOutline } from 'react-icons/md';
+import { popOutSubtask, addBoardTickets, configureBoard, getBoards, saveTicket } from '../service';
 import { useStopwatch } from '../contexts/StopwatchContext';
 import { formatTimeTaken } from '../lib/dateHelpers';
 import { formatMinutes } from '../lib/taskHelpers';
@@ -13,9 +13,9 @@ const labels = { BACKLOG: 'Backlog', TODO: 'Todo', IN_PROGRESS: 'In progress', P
 const stages = Object.keys(labels) as Status[];
 const priorities = ['No priority', 'Low', 'Medium', 'High'];
 type Status = keyof typeof labels;
-type Check = { title: string; done: boolean };
+type Check = { title: string; done: boolean; points?: number | null };
 type Draft = {
-    id?: string; version?: number; resume?: boolean; title: string; notes: string; status: Status;
+    parentId?: string | null; id?: string; version?: number; resume?: boolean; title: string; notes: string; status: Status;
     estimatedMinutes: number | null; priority: number; checklist: Check[];
 };
 type Ticket = Draft & { laneOrder?: number | null; id: string; ticketNumber: number; lastDoneAt?: number | null; timeTaken: number };
@@ -61,27 +61,41 @@ function BulkEditor({status, close, busy, save, error}: {
     </dialog>;
 }
 
-function TicketEditor({ draft, running, close, save, busy, error }: {
+function CheckPoints({title, value, change}: {title: string; value?: number | null; change(n: number | undefined): void}) {
+    return <select className="pb-check-points" aria-label={'Points for ' + title} value={value || 0}
+        onChange={e => change(Number(e.target.value) || undefined)}>
+        <option value={0}>No pts</option>
+        {points.map((minutes,i) => <option key={minutes} value={i+1}>{i+1} {i ? 'pts' : 'pt'}</option>)}
+    </select>;
+}
+
+function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
+    tickets: Ticket[];
     draft: Draft; running: boolean; close(): void; save(value: Draft): void; busy: boolean; error: string;
 }) {
     const dialog = useRef<HTMLDialogElement>(null);
     const [status, setStatus] = useState(draft.status);
     const [checks, setChecks] = useState(draft.checklist);
     const [entry, setEntry] = useState('');
+    const [entryPoints, setEntryPoints] = useState<number>();
+    const children = draft.id ? tickets.filter(t => t.parentId === draft.id) : [];
+    const parents = tickets.filter(t => !t.parentId && t.id !== draft.id);
     const estimate = draft.estimatedMinutes || 0;
     useEffect(() => { dialog.current?.showModal(); }, []);
     function withEntry() {
-        return entry.trim() ? [...checks, { title: entry.trim(), done: false }] : checks;
+        return entry.trim() ? [...checks, { title: entry.trim(), done: false, points: entryPoints }] : checks;
     }
     function add() {
         setChecks(withEntry());
         setEntry('');
+        setEntryPoints(undefined);
     }
     return <dialog ref={dialog} aria-label="Ticket editor" onCancel={event => busy ? event.preventDefault() : close()}>
         <form onSubmit={event => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
             save({
+                parentId: String(data.get('parent') || '') || null,
                 id: draft.id, version: draft.version, title: String(data.get('title')).trim(),
                 notes: String(data.get('notes')), priority: Number(data.get('priority')),
                 status, resume: data.has('resume'), checklist: withEntry(),
@@ -107,17 +121,27 @@ function TicketEditor({ draft, running, close, save, busy, error }: {
             </select></label>
             {draft.id && draft.status === 'IN_PROGRESS' && status === 'IN_PROGRESS' && !running &&
                 <label><input type="checkbox" name="resume" /> Switch timer to this ticket</label>}
+            {!children.length && !!parents.length && <label>Parent ticket<select name="parent" defaultValue={draft.parentId || ''}>
+                <option value="">Standalone ticket</option>
+                {parents.map(t => <option key={t.id} value={t.id}>{t.title} (#{t.ticketNumber})</option>)}
+            </select></label>}
             <strong>Subtasks</strong>
+            {children.map(child => <div className="pb-row pb-grouped" key={child.id}>
+                <span>{child.title}</span><small>{labels[child.status]}</small>
+            </div>)}
             {checks.map((check,i) => <div key={i} className="pb-row pb-check">
                 <label><input type="checkbox" checked={check.done} onChange={() =>
                     setChecks(checks.map(c => c === check ? {...c, done: !c.done} : c))}/>
                     <span>{check.title}</span></label>
+                <CheckPoints title={check.title} value={check.points} change={points =>
+                    setChecks(checks.map(c => c === check ? {...c, points} : c))}/>
                 <button type="button" title="Remove subtask" aria-label={'Remove ' + check.title}
                     onClick={() => setChecks(checks.filter(c => c !== check))}><MdDeleteOutline aria-hidden="true"/>Remove</button>
             </div>)}
             <div className="pb-row">
-                <input placeholder="Add a subtask" aria-label="New subtask" value={entry} onChange={e => setEntry(e.target.value)}
+                <input maxLength={200} placeholder="Add a subtask" aria-label="New subtask" value={entry} onChange={e => setEntry(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}/>
+                <CheckPoints title="new subtask" value={entryPoints} change={setEntryPoints}/>
                 <button type="button" onClick={add}>Add</button>
             </div>
             {error && <p role="alert">{error}</p>}
@@ -135,6 +159,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     const [boards, setBoards] = useState<Board[]>();
     const [selection, select] = useState('');
     const [bulk, setBulk] = useState<Status>();
+    const [expanded, setExpanded] = useState<string[]>([]);
     const [collapsed, setCollapsed] = useState<Status[]>([]);
     const [draft, edit] = useState<Draft>();
     const [busy, setBusy] = useState(false);
@@ -156,6 +181,16 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     const duplicate = boards?.some(b => b.project === name.trim());
     const project = projects.includes(selection) ? selection : projects[0];
     const board = boards?.find(b => b.project === project);
+
+    const groups = useMemo(() => {
+        const map = new Map<string, Ticket[]>();
+        for (const t of board?.tickets || []) {
+            if (!t.parentId) continue;
+            if (!map.has(t.parentId)) map.set(t.parentId, []);
+            map.get(t.parentId)!.push(t);
+        }
+        return map;
+    }, [board]);
 
     const reload = useCallback(async () => {
         const seq = ++request.current;
@@ -184,7 +219,11 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
             setBusy(false);
         }
     }
-    const save = (ticket: Draft) => board && change(() => saveTicket(board.id, ticket));
+    const save = (ticket: Draft) => board && change(async () => {
+        await saveTicket(board.id, ticket);
+        const parent = ticket.parentId;
+        if (parent) setExpanded(prev => prev.includes(parent) ? prev : [...prev, parent]);
+    });
     const move = (ticket: Ticket, status: Status) => {
         if (ticket.status !== status) save({...ticket, status});
     };
@@ -211,7 +250,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                 <p>Use Manage boards to create a software project{disabled.length > 0 ? ' or restore a disabled board' : ''} to get started.</p>
             </div> :
             <div className="pb-lanes">{stages.map(status => {
-                const matching = board.tickets.filter(t => t.status === status);
+                const matching = board.tickets.filter(t => !t.parentId && t.status === status);
                 const cards = status === 'DONE' ? matching.sort((a, b) =>
                     (b.lastDoneAt ?? 0) - (a.lastDoneAt ?? 0) || b.ticketNumber - a.ticketNumber
                 ).slice(0, 3) : matching;
@@ -240,17 +279,53 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                         </button>
                     </div>
                     <small className="pb-count">{cards.length < matching.length ? `Latest 3 of ${matching.length}` : matching.length}</small>
-                    {!folded && <div className="pb-stack">{cards.map(t =>
-                        <button type="button" className="pb-card" key={t.id} disabled={busy} onClick={() => edit(t)}
-                            draggable={!busy} onDragStart={e => e.dataTransfer.setData('text/plain', t.id)}>
-                            {t.priority > 0 && <small>{priorities[t.priority]}</small>}
-                            <span className="pb-title">{t.title}</span>
-                            {!!t.checklist.length && <small>{t.checklist.filter(c => c.done).length}/{t.checklist.length} subtasks</small>}
-                            <span className="pb-row">
-                                <small>{active?.ticketId === t.id && <span title="Timer running" aria-label="Timer running">&#9679; </span>}{formatTimeTaken(t.timeTaken + (active?.ticketId === t.id ? elapsed : 0))}</small>
-                                {!!t.estimatedMinutes && <small>{pointLabel(t.estimatedMinutes)}</small>}
-                            </span>
-                        </button>)}</div>}
+                    {!folded && <div className="pb-stack">{cards.map(t => {
+                        const children = groups.get(t.id) || [];
+                        const total = t.checklist.length + children.length;
+                        const complete = t.checklist.filter(c => c.done).length + children.filter(c => c.status === 'DONE').length;
+                        const open = expanded.includes(t.id);
+                        const update = (index: number, patch: Partial<Check>) => save({...t,
+                            checklist: t.checklist.map((c,i) => i === index ? {...c, ...patch} : c)});
+                        return <article key={t.id} className="pb-ticket">
+                            <button type="button" className="pb-card" aria-label={t.title} disabled={busy} onClick={() => edit(t)}
+                                draggable={!busy} onDragStart={e => e.dataTransfer.setData('text/plain', t.id)}>
+                                {t.priority > 0 && <small>{priorities[t.priority]}</small>}
+                                <span className="pb-title">{t.title}</span>
+                                <span className="pb-row">
+                                    <small>{active?.ticketId === t.id && <span title="Timer running" aria-label="Timer running">&#9679; </span>}{formatTimeTaken(t.timeTaken + (active?.ticketId === t.id ? elapsed : 0))}</small>
+                                    {!!t.estimatedMinutes && <small>{pointLabel(t.estimatedMinutes)}</small>}
+                                </span>
+                            </button>
+                            {total > 0 && <button className="pb-expand" aria-expanded={open}
+                                aria-label={(open ? 'Collapse' : 'Expand') + ' subtasks for ' + t.title}
+                                onClick={() => setExpanded(prev => open ? prev.filter(id => id !== t.id) : [...prev,t.id])}>
+                                <MdExpandMore/><span>{complete}/{total} subtasks</span>
+                                <span className="pb-meter"><span style={{width: (100 * complete / total) + '%'}}/></span>
+                            </button>}
+                            {open && total > 0 && <fieldset className="pb-details" disabled={busy}>
+                                {t.checklist.map((c,i) => <div className="pb-part" key={i}>
+                                    <label><input type="checkbox" checked={c.done} onChange={() => update(i,{done:!c.done})}/>
+                                        <span>{c.title}</span></label>
+                                    <CheckPoints title={c.title} value={c.points} change={points => update(i,{points})}/>
+                                    <button title="Pop out as a ticket" aria-label={'Pop out ' + c.title}
+                                        onClick={() => change(() => popOutSubtask(board.id, t.id, t.version, i))}>
+                                        <MdOpenInNew/> Pop out</button>
+                                </div>)}
+                                {children.map(child => <div className="pb-part" key={child.id}>
+                                    <button className="pb-child" onClick={() => edit(child)}>
+                                        {active?.ticketId === child.id && <span aria-label="Timer running">&#9679; </span>}
+                                        {child.title}{!!child.estimatedMinutes && <small> · {pointLabel(child.estimatedMinutes)}</small>}
+                                    </button>
+                                    <select aria-label={'Status for ' + child.title} value={child.status}
+                                        onChange={e => move(child,e.target.value as Status)}>
+                                        {stages.map(s => <option key={s} value={s}>{labels[s]}</option>)}
+                                    </select>
+                                    <button aria-label={'Pop out ' + child.title} onClick={() => save({...child,parentId:null})}>
+                                        <MdOpenInNew/> Pop out</button>
+                                </div>)}
+                            </fieldset>}
+                        </article>;
+                    })}</div>}
                 </section>;
             })}</div>}
         {bulk && board && <BulkEditor status={bulk} close={() => setBulk(undefined)} busy={busy} error={error}
@@ -303,6 +378,6 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
             </div>)}
             {!!boards?.length && <small>Disabling a board pauses work and keeps its tickets.</small>}
         </dialog>
-        {draft && <TicketEditor draft={draft} running={active?.ticketId === draft.id} close={() => edit(undefined)} save={save} busy={busy} error={error}/>}
+        {draft && <TicketEditor tickets={board?.tickets || []} draft={draft} running={active?.ticketId === draft.id} close={() => edit(undefined)} save={save} busy={busy} error={error}/>}
     </section>;
 }
