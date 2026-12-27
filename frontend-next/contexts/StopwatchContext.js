@@ -13,12 +13,14 @@ export const StopwatchProvider = ({ children }) => {
     const [elapsed, setElapsed] = useState(0);
     const last = useRef();
     const needsRefresh = useRef(false);
-    const request = useRef({ sequence: 0 });
+    const request = useRef({ sequence: 0, disconnected: false, retry: undefined });
 
     const sync = useCallback(async () => {
         const seq = ++request.current.sequence;
         const state = await getWorkTimer();
         if (seq !== request.current.sequence) return;
+        clearTimeout(request.current.retry);
+        request.current.disconnected = false;
         const id = state?.id ?? null;
         const changed = last.current !== undefined && last.current !== id;
         last.current = id;
@@ -32,15 +34,36 @@ export const StopwatchProvider = ({ children }) => {
 
     useEffect(() => {
         const pending = request.current;
-        const refresh = () => sync().catch(error => console.error('Timer sync failed', error));
+        const refresh = async () => {
+            const result = sync();
+            const sequence = pending.sequence;
+            try {
+                await result;
+            } catch (error) {
+                if (sequence !== pending.sequence) return;
+                if (!['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error?.code)) {
+                    console.error('Timer sync failed', error);
+                    return;
+                }
+                if (!pending.disconnected) {
+                    pending.disconnected = true;
+                    console.warn('Timer connection lost. Retrying automatically.');
+                    pending.retry = setTimeout(refresh, 2000);
+                }
+            }
+        };
         refresh();
         const poll = setInterval(refresh, 15000);
         window.addEventListener('focus', refresh);
+        window.addEventListener('online', refresh);
         window.addEventListener('todo:timer', refresh);
         return () => {
             ++pending.sequence;
+            clearTimeout(pending.retry);
+            pending.disconnected = false;
             clearInterval(poll);
             window.removeEventListener('focus', refresh);
+            window.removeEventListener('online', refresh);
             window.removeEventListener('todo:timer', refresh);
         };
     }, [sync]);
@@ -52,7 +75,7 @@ export const StopwatchProvider = ({ children }) => {
             setElapsed(Math.max(0, Math.min(now, active.cutoff) - active.startedAt));
             if (now >= active.cutoff) {
                 clearInterval(tick);
-                sync().catch(console.error);
+                window.dispatchEvent(new Event('todo:timer'));
             }
         }, 1000);
         return () => clearInterval(tick);
