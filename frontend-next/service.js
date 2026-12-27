@@ -86,14 +86,25 @@ export const pauseWorkTimer = id => globalMutationQueue.enqueue(() =>
  */
 export const configureBoard = (project, enabled, archiveId) => globalMutationQueue.enqueue(() =>
 	axios.put(`${API_URL}/boards`, {project, enabled, archiveId}));
+export const popOutSubtask = (board, id, version, index) => globalMutationQueue.enqueue(() =>
+    axios.post(`${API_URL}/boards/${board}/tickets/${id}/pop-out`, {version, index}));
+
+export const addBoardTickets = (board, status, location, titles) => globalMutationQueue.enqueue(() =>
+    axios.post(`${API_URL}/boards/${board}/tickets/bulk`, {status, location, titles}));
+
 export const saveTicket = (board, ticket) => globalMutationQueue.enqueue(() =>
 	axios.put(`${API_URL}/boards/${board}/tickets`, ticket));
 
-export const listRecycledTasks = async () =>
-	(await axios.get(`${API_URL}/recycle-bin`)).data;
+export const recycleBoardItem = (board, id, version, index) => globalMutationQueue.enqueue(async () =>
+    (await axios.delete(`${API_URL}/boards/${board}/tickets/${id}`, { params: { version, index } })).data);
 
-export const restoreTask = (id, deletedAt) => globalMutationQueue.enqueue(() =>
-	axios.post(`${API_URL}/recycle-bin/${id}/restore`, null, { params: { deletedAt } }));
+export const listRecycledTasks = async () => (await axios.get(`${API_URL}/recycle-bin`, {timeout: 10000})).data;
+export const listRecycledBoardItems = async () => (await axios.get(`${API_URL}/boards/recycle-bin`, {timeout: 10000})).data;
+
+export const restoreTask = (id, deletedAt) => globalMutationQueue.enqueue(() => {
+    const base = typeof id === 'string' ? 'boards/recycle-bin' : 'recycle-bin';
+    return axios.post(`${API_URL}/${base}/${id}/restore`, null, { params: { deletedAt } });
+});
 
 /**
  * Updates a specific field of a task

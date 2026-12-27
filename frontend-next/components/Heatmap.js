@@ -10,6 +10,13 @@ function Heatmap({ currentDate, tasksByDate }) {
     // Global heatmap: only long-term (growth) completions count.
     // A caller may pass its own pre-filtered data (e.g. per-skill occurrences).
     const source = tasksByDate || completedTasks;
+    return <HeatmapGrid currentDate={currentDate}
+        countFor={date => tasksByDate ? (source[date] || []).length
+            : (source[date] || []).filter(task => task.longTerm).length}
+        label={count => (tasksByDate ? 'practice session' : 'long-term task') + (count === 1 ? '' : 's')} />;
+}
+
+export function HeatmapGrid({ currentDate, countFor, label }) {
     const today = currentDate ? dayjs(currentDate) : dayjs();
     const startOfMonth = today.startOf('month');
     const daysInMonth = today.daysInMonth();
@@ -43,19 +50,15 @@ function Heatmap({ currentDate, tasksByDate }) {
                 ))}
                 {days.map((day) => {
                     const dateString = day.format('YYYY-MM-DD');
-                    const tasks = tasksByDate
-                        ? (source[dateString] || [])
-                        : (source[dateString] || []).filter(task => task.longTerm);
-                    const count = tasks.length;
-                    const label = tasksByDate
-                        ? `practice session${count === 1 ? '' : 's'}`
-                        : `long-term task${count === 1 ? '' : 's'}`;
+                    const count = countFor(dateString);
+                    const description = `${dateString}: ${count} ${label(count)}`;
 
                     return (
                         <div
                             key={dateString}
                             className={`heatmap-cell ${getIntensityClass(count)}`}
-                            title={`${dateString}: ${count} ${label}`}
+                            role="img" aria-label={description}
+                            title={description}
                         >
                         </div>
                     );

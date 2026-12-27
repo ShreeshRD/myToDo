@@ -24,6 +24,8 @@ class BoardIntegrationTest {
     @Autowired BoardController api;
     @Autowired WorkTimer timer;
     @Autowired RecycleBinService bin;
+    @Autowired BoardRecycleController trash;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired TodoService todos;
     @Autowired TodoItemRepository tasks;
     @Autowired TicketRepository tickets;
@@ -37,7 +39,165 @@ class BoardIntegrationTest {
     private BoardTicket status(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next) throws Exception {
         return api.save(board.getId(), new BoardController.Edit(ticket == null ? null : ticket.getId(),
                 ticket == null ? null : ticket.getVersion(), "Build login", "Use SSO", 2, 90, next,
-                List.of(new BoardController.Check("Test", false)), false));
+                List.of(new BoardController.Check("Test", false, null)), false, null));
+    }
+
+    @Test void countsOnlyTransitionsAndRetainsHistoryOnDisabledBoards() throws Exception {
+        var board = api.configure(new BoardController.Settings("History", true, null));
+        now(-120000);
+        var ticket = status(board, null, TODO);
+        ticket = status(board, ticket, DONE);
+        now(-60000);
+        ticket = status(board, ticket, DONE);
+        assertThat(ticket.getLastDoneAt()).isEqualTo(midnight - 120000);
+        ticket = status(board, ticket, TODO);
+        ticket = status(board, ticket, DONE);
+        now(1000);
+        ticket = status(board, ticket, TODO);
+        ticket = status(board, ticket, DONE);
+        assertThat(ticket.getLastDoneAt()).isEqualTo(midnight + 1000);
+        api.configure(new BoardController.Settings("History", false, null));
+        var counts = api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow().doneCounts();
+        assertThat(counts).containsEntry(DAY.toString(), 2L).containsEntry(DAY.plusDays(1).toString(), 1L);
+    }
+
+    @Test void bulkInsertionKeepsOrderAndStartsOnlyOneSession() throws Exception {
+        now(-300000);
+        var board = api.configure(new BoardController.Settings("Batch", true, null));
+        status(board, null, TODO);
+        api.bulk(board.getId(), new BoardController.Bulk(TODO, BoardController.Location.TOP, List.of("A", "B")));
+        api.bulk(board.getId(), new BoardController.Bulk(TODO, BoardController.Location.BOTTOM, List.of("C", "D")));
+        assertThatThrownBy(() -> api.bulk(board.getId(), new BoardController.Bulk(TODO,
+                BoardController.Location.TOP, List.of("Valid", " ")))).isInstanceOf(RuntimeException.class);
+        assertThat(tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(board.getId()).stream()
+                .sorted(java.util.Comparator.comparingLong(BoardTicket::position)).map(BoardTicket::getTitle))
+                .containsExactly("A", "B", "Build login", "C", "D");
+        api.bulk(board.getId(), new BoardController.Bulk(IN_PROGRESS, BoardController.Location.TOP, List.of("E", "F")));
+        assertThat(timer.active().name()).endsWith(" E");
+        timer.pause(timer.active().id());
+        api.bulk(board.getId(), new BoardController.Bulk(DONE, BoardController.Location.BOTTOM, List.of("G", "H")));
+        assertThat(api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow()
+                .doneCounts()).containsEntry(DAY.toString(), 2L);
+    }
+
+    @Test void popOutAndRegroupPreservePointsAndIdentity() throws Exception {
+        now(-120000);
+        var board = api.configure(new BoardController.Settings("Grouping", true, null));
+        var parent = api.save(board.getId(), new BoardController.Edit(null, null, "Main", "", 0, null,
+                TODO, List.of(new BoardController.Check("Child", false, 2)), false, null));
+        var request = new BoardController.PopOut(parent.getVersion(), 0);
+        var child = api.popOut(board.getId(), parent.getId(), request);
+        assertThat(child.getEstimatedMinutes()).isEqualTo(30);
+        assertThat(child.getStatus()).isEqualTo(TODO);
+        assertThat(tickets.findById(parent.getId()).orElseThrow().getChecklist()).isEqualTo("[]");
+        assertThatThrownBy(() -> api.popOut(board.getId(), parent.getId(), request))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var grouped = api.save(board.getId(), new BoardController.Edit(child.getId(), child.getVersion(), "Child",
+                "Notes", 2, 30, PAUSED, List.of(), false, parent.getId()));
+        assertThat(grouped.getParentId()).isEqualTo(parent.getId());
+        var restored = api.save(board.getId(), new BoardController.Edit(grouped.getId(), grouped.getVersion(),
+                "Child", grouped.getNotes(), 2, 30, PAUSED, List.of(), false, null));
+        assertThat(restored.getId()).isEqualTo(child.getId());
+        assertThat(restored.getNotes()).isEqualTo("Notes");
+        assertThat(restored.getParentId()).isNull();
+    }
+
+    @Test void creditCompletedPointsOnlyOnceAcrossParentsAndPopOut() throws Exception {
+        now(-60000);
+        var board = api.configure(new BoardController.Settings("Points", true, null));
+        var items = List.of(new BoardController.Check("Design", true, 3),
+                new BoardController.Check("Ship", false, 2));
+        var parent = api.save(board.getId(), new BoardController.Edit(null, null, "Project", "", 0, null,
+                TODO, items, false, null));
+        assertThat(parent.getEstimatedMinutes()).isEqualTo(10);
+        var child = api.save(board.getId(), new BoardController.Edit(null, null, "Review", "", 0, 30,
+                DONE, List.of(), false, parent.getId()));
+        assertThat(child.getParentId()).isEqualTo(parent.getId());
+        now(1000);
+        parent = api.save(board.getId(), new BoardController.Edit(parent.getId(), parent.getVersion(),
+                "Project", "", 0, 60, DONE, items, false, null));
+        api.popOut(board.getId(), parent.getId(), new BoardController.PopOut(parent.getVersion(), 0));
+        var totals = api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow().doneCounts();
+        assertThat(totals).containsEntry(DAY.toString(), 5L).containsEntry(DAY.plusDays(1).toString(), 2L);
+    }
+
+    @Test void recycleAndRestoreBoardItems() throws Exception {
+        now(-180000);
+        var board = api.configure(new BoardController.Settings("Trash", true, null));
+        var parent = status(board, null, TODO);
+        var child = api.save(board.getId(), new BoardController.Edit(null, null, "Child", "Notes",
+                2, 30, IN_PROGRESS, List.of(), false, parent.getId()));
+        now(-120000);
+        trash.recycle(board.getId(), parent.getId(), parent.getVersion(), null);
+        assertThat(timer.active()).isNull();
+        assertThat(tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(board.getId())).isEmpty();
+        var entry = trash.list().stream().filter(e -> e.id().equals(parent.getId())).findFirst().orElseThrow();
+        assertThatThrownBy(() -> trash.restore(entry.id(), entry.deletedAt() - 1)).isInstanceOf(RuntimeException.class);
+        trash.restore(entry.id(), entry.deletedAt());
+        var restored = tickets.findById(child.getId()).orElseThrow();
+        assertThat(restored.getTimeTaken()).isEqualTo(60000L);
+        assertThat(restored.getStatus()).isEqualTo(PAUSED);
+        assertThat(restored.getParentId()).isEqualTo(parent.getId());
+        trash.recycle(board.getId(), restored.getId(), restored.getVersion(), null);
+        var sub = trash.list().stream().filter(e -> e.id().equals(child.getId())).findFirst().orElseThrow();
+        trash.restore(sub.id(), sub.deletedAt());
+        assertThat(tickets.findById(child.getId()).orElseThrow().getNotes()).isEqualTo("Notes");
+        var main = tickets.findById(parent.getId()).orElseThrow();
+        var updated = trash.recycle(board.getId(), main.getId(), main.getVersion(), 0);
+        assertThat(updated.getVersion()).isGreaterThan(main.getVersion());
+        assertThat(tickets.findById(main.getId()).orElseThrow().getChecklist()).isEqualTo("[]");
+        var check = trash.list().stream().filter(e -> "Test".equals(e.name())).findFirst().orElseThrow();
+        trash.restore(check.id(), check.deletedAt());
+        assertThat(tickets.findById(main.getId()).orElseThrow().getChecklist()).contains("Test");
+        trash.recycle(board.getId(), main.getId(), tickets.findById(main.getId()).orElseThrow().getVersion(), null);
+        long expired = System.currentTimeMillis() - RecycleBinService.RETENTION;
+        jdbc.update("update board_ticket set deleted_at_ms = ? where board_id = ?", expired, board.getId());
+        assertThatThrownBy(() -> trash.restore(main.getId(), expired)).isInstanceOf(RuntimeException.class);
+        bin.purgeExpired();
+        assertThat(tickets.findById(main.getId())).isEmpty();
+        assertThat(tickets.findById(child.getId())).isEmpty();
+    }
+
+    @Test void coveredWorkSurvivesDetachAndPopOutButLaterLinksStillEarnPoints() throws Exception {
+        now(-90000);
+        var board = api.configure(new BoardController.Settings("Coverage", true, null));
+        var parent = status(board, null, TODO);
+        var child = api.save(board.getId(), new BoardController.Edit(null,null,"Linked","",0,30,TODO,
+                List.of(),false,parent.getId()));
+        parent = status(board, parent, DONE);
+        var popped = api.popOut(board.getId(), parent.getId(), new BoardController.PopOut(parent.getVersion(),0));
+        now(60000);
+        for (var id : List.of(popped.getId(), child.getId())) {
+            var t = tickets.findById(id).orElseThrow();
+            t = api.save(board.getId(), new BoardController.Edit(id,t.getVersion(),t.getTitle(),"",0,
+                    t.getEstimatedMinutes(),TODO,List.of(),false,null));
+            api.save(board.getId(), new BoardController.Edit(id,t.getVersion(),t.getTitle(),"",0,
+                    t.getEstimatedMinutes(),DONE,List.of(),false,null));
+        }
+        var late = api.save(board.getId(), new BoardController.Edit(null,null,"Later","",0,30,TODO,
+                List.of(),false,parent.getId()));
+        var body = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+                .put("id",late.getId()).put("version",late.getVersion()).put("title","Later")
+                .put("status","DONE").put("estimatedMinutes",30);
+        assertThat(api.saveRequest(board.getId(),body).getParentId()).isEqualTo(parent.getId());
+        var totals = api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow().doneCounts();
+        assertThat(totals).containsEntry(DAY.toString(),3L).containsEntry(DAY.plusDays(1).toString(),2L);
+    }
+
+    @Test void duplicateTitlesAndLegacyChecksAreIndependent() throws Exception {
+        now(-12000);
+        var board = api.configure(new BoardController.Settings("Legacy",true,null));
+        var original = status(board,null,TODO);
+        String longTitle = "a".repeat(201);
+        original.setChecklist("[{\"title\":\"" + longTitle + "\",\"done\":false}]");
+        original = tickets.save(original);
+        for (boolean first : List.of(true,false)) {
+            original = api.save(board.getId(),new BoardController.Edit(original.getId(),original.getVersion(),
+                    "Test","",0,10,TODO,List.of(new BoardController.Check(longTitle,false,1),
+                    new BoardController.Check("Test",first,1),new BoardController.Check("Test",!first,3)),false,null));
+        }
+        assertThat(api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow()
+                .doneCounts()).containsEntry(DAY.toString(),4L);
     }
 
     @Test void globalTimerAndDailyHistory() throws Exception {
@@ -69,7 +229,7 @@ class BoardIntegrationTest {
         now(-90000);
         first = api.save(board.getId(), new BoardController.Edit(first.getId(), first.getVersion(),
                 first.getTitle(), first.getNotes(), 2, 90, IN_PROGRESS,
-                List.of(new BoardController.Check("Test", false)), true));
+                List.of(new BoardController.Check("Test", false, null)), true, null));
         assertThat(tasks.findById(normal.getId()).orElseThrow().getTimeTaken()).isEqualTo(60000L);
         now(3600000);
         timer.recover();

@@ -1,9 +1,9 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import RecycleBin from '../RecycleBin';
-import { listRecycledTasks, restoreTask } from '../../service';
+import { listRecycledBoardItems, listRecycledTasks, restoreTask } from '../../service';
 
-jest.mock('../../service', () => ({ listRecycledTasks: jest.fn(), restoreTask: jest.fn() }));
+jest.mock('../../service', () => ({ listRecycledBoardItems: jest.fn(), listRecycledTasks: jest.fn(), restoreTask: jest.fn() }));
 const list = listRecycledTasks as jest.Mock;
 const restore = restoreTask as jest.Mock;
 const deletedAt = Date.now();
@@ -14,6 +14,7 @@ const entry = {
 
 beforeEach(() => {
     jest.resetAllMocks();
+    (listRecycledBoardItems as jest.Mock).mockResolvedValue([]);
     list.mockResolvedValue([entry]);
     restore.mockResolvedValue(undefined);
 });
@@ -26,6 +27,15 @@ test('restores the exact deletion and refreshes active lists', async () => {
     await screen.findByText('Your Recycle Bin is empty');
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status').textContent).toContain('Restored');
+});
+
+test('ordinary tasks can be restored during a board outage', async () => {
+    (listRecycledBoardItems as jest.Mock).mockRejectedValueOnce(new Error('offline'));
+    render(<RecycleBin refreshTasks={jest.fn().mockResolvedValue(true)} />);
+    expect(await screen.findByText(/Could not load deleted board items/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', {name:'Restore Book tickets'}));
+    await screen.findByText(/Restored/);
+    expect(restore).toHaveBeenCalledWith(entry.id, entry.deletedAt);
 });
 
 test('keeps a failed restore available to retry', async () => {

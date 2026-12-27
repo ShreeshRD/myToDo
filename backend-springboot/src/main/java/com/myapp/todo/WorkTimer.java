@@ -136,12 +136,18 @@ public class WorkTimer {
         });
     }
 
-    public synchronized BoardTicket transition(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next, boolean resume) {
+    public synchronized BoardTicket transition(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next, boolean resume,
+                                               List<BoardTicket> additional, long earned) {
         var active = current();
         long now = clock.millis();
         boolean running = active != null && ticket.getId().equals(active.getTicketId());
-        if (next == IN_PROGRESS && (running || (ticket.getStatus() == IN_PROGRESS && !resume))) return tickets.save(ticket);
         LocalDate day = Instant.ofEpochMilli(now).atZone(ZONE).toLocalDate();
+        if (next == IN_PROGRESS && (running || (ticket.getStatus() == IN_PROGRESS && !resume))) {
+            return tx.execute(s -> {
+                if (earned > 0) em.persist(new BoardCompletion(ticket, day.toString(), earned));
+                return tickets.save(ticket);
+            });
+        }
         TodoItem summary = next == IN_PROGRESS ? tasks.findByBoardIdAndTaskDate(board.getId(), day).orElse(null) : null;
         int order = next == IN_PROGRESS && summary == null ?
                 TodoService.nextDayOrder(tasks.findByTaskDate(day)) : 0;
@@ -169,8 +175,21 @@ public class WorkTimer {
                     ticket.setVersion(stopped.getVersion());
                 }
             }
+            if (next == DONE && ticket.getStatus() != DONE) {
+                ticket.setLastDoneAt(now);
+            }
+            if (earned > 0) em.persist(new BoardCompletion(ticket, day.toString(), earned));
             ticket.setStatus(next);
             BoardTicket saved = tickets.save(ticket);
+            // Bulk creation shares a single commit, timestamp and timer start.
+            for (var extra : additional) {
+                extra.setStatus(next);
+                if (next == DONE) {
+                    extra.setLastDoneAt(now);
+                    em.persist(new BoardCompletion(extra, day.toString(), 1));
+                }
+                em.persist(extra);
+            }
             if (next == IN_PROGRESS) {
                 begin(null, saved.getId(), daily.getId(), now);
                 describe(tasks.findById(daily.getId()).orElseThrow());
