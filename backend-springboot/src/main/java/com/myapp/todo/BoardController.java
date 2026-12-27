@@ -56,7 +56,7 @@ public class BoardController {
         }
         return StreamSupport.stream(boards.findAll().spliterator(), false)
                 .map(b -> new Board(b.getId(), b.getProject(), b.getArchivedName(), b.isEnabled(),
-                        b.isEnabled() ? tickets.findByBoardIdOrderByTicketNumber(b.getId()) : List.of(),
+                        b.isEnabled() ? tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(b.getId()) : List.of(),
                         counts.getOrDefault(b.getId(), Map.of())))
                 .toList();
     }
@@ -110,14 +110,15 @@ public class BoardController {
             timer.expire();
             var board = boards.findById(boardId).filter(ProjectBoard::isEnabled)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-            var existing = tickets.findByBoardIdOrderByTicketNumber(boardId);
+            var existing = tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(boardId);
             long order = firstPosition(existing, input.status(), input.location(), input.titles().size());
+            int firstNumber = tickets.nextNumber(boardId);
             var batch = new java.util.ArrayList<BoardTicket>();
             for (String title : input.titles()) {
                 var ticket = new BoardTicket();
                 ticket.setId(UUID.randomUUID().toString());
                 ticket.setBoardId(boardId);
-                ticket.setTicketNumber(existing.size() + batch.size() + 1);
+                ticket.setTicketNumber(firstNumber + batch.size());
                 ticket.setLaneOrder(order++);
                 ticket.setTitle(title.strip());
                 ticket.setEstimatedMinutes(10);
@@ -139,7 +140,7 @@ public class BoardController {
             timer.expire();
             var board = boards.findById(boardId).filter(ProjectBoard::isEnabled)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-            var parent = tickets.findById(id).filter(t -> boardId.equals(t.getBoardId()))
+            var parent = tickets.findById(id).filter(t -> t.getDeletedAtMs() == null && boardId.equals(t.getBoardId()))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             if (parent.getVersion() != request.version())
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Ticket changed");
@@ -148,11 +149,11 @@ public class BoardController {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid subtask");
             var check = checks.remove(request.index());
             var remaining = json.writeValueAsString(checks);
-            var existing = tickets.findByBoardIdOrderByTicketNumber(boardId);
+            var existing = tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(boardId);
             var child = new BoardTicket();
             child.setId(UUID.randomUUID().toString());
             child.setBoardId(boardId);
-            child.setTicketNumber(existing.size() + 1);
+            child.setTicketNumber(tickets.nextNumber(boardId));
             child.setTitle(check.title());
             child.setNotes("");
             child.setChecklist("[]");
@@ -193,14 +194,14 @@ public class BoardController {
                                 (c.points() != null && (c.points() < 1 || c.points() > 3)))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid ticket");
         BoardTicket ticket;
-        var existing = tickets.findByBoardIdOrderByTicketNumber(boardId);
+        var existing = tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(boardId);
         if (edit.id() == null) {
             ticket = new BoardTicket();
             ticket.setId(UUID.randomUUID().toString());
             ticket.setBoardId(boardId);
-            ticket.setTicketNumber(existing.size() + 1);
+            ticket.setTicketNumber(tickets.nextNumber(boardId));
         } else {
-            ticket = tickets.findById(edit.id()).filter(t -> boardId.equals(t.getBoardId()))
+            ticket = tickets.findById(edit.id()).filter(t -> t.getDeletedAtMs() == null && boardId.equals(t.getBoardId()))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             if (!ticket.getVersion().equals(edit.version()))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Ticket changed");

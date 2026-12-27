@@ -24,6 +24,8 @@ class BoardIntegrationTest {
     @Autowired BoardController api;
     @Autowired WorkTimer timer;
     @Autowired RecycleBinService bin;
+    @Autowired BoardRecycleController trash;
+    @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
     @Autowired TodoService todos;
     @Autowired TodoItemRepository tasks;
     @Autowired TicketRepository tickets;
@@ -67,7 +69,7 @@ class BoardIntegrationTest {
         api.bulk(board.getId(), new BoardController.Bulk(TODO, BoardController.Location.BOTTOM, List.of("C", "D")));
         assertThatThrownBy(() -> api.bulk(board.getId(), new BoardController.Bulk(TODO,
                 BoardController.Location.TOP, List.of("Valid", " ")))).isInstanceOf(RuntimeException.class);
-        assertThat(tickets.findByBoardIdOrderByTicketNumber(board.getId()).stream()
+        assertThat(tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(board.getId()).stream()
                 .sorted(java.util.Comparator.comparingLong(BoardTicket::position)).map(BoardTicket::getTitle))
                 .containsExactly("A", "B", "Build login", "C", "D");
         api.bulk(board.getId(), new BoardController.Bulk(IN_PROGRESS, BoardController.Location.TOP, List.of("E", "F")));
@@ -117,6 +119,43 @@ class BoardIntegrationTest {
         api.popOut(board.getId(), parent.getId(), new BoardController.PopOut(parent.getVersion(), 0));
         var totals = api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow().doneCounts();
         assertThat(totals).containsEntry(DAY.toString(), 5L).containsEntry(DAY.plusDays(1).toString(), 2L);
+    }
+
+    @Test void recycleAndRestoreBoardItems() throws Exception {
+        now(-180000);
+        var board = api.configure(new BoardController.Settings("Trash", true, null));
+        var parent = status(board, null, TODO);
+        var child = api.save(board.getId(), new BoardController.Edit(null, null, "Child", "Notes",
+                2, 30, IN_PROGRESS, List.of(), false, parent.getId()));
+        now(-120000);
+        trash.recycle(board.getId(), parent.getId(), parent.getVersion(), null);
+        assertThat(timer.active()).isNull();
+        assertThat(tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(board.getId())).isEmpty();
+        var entry = trash.list().stream().filter(e -> e.id().equals(parent.getId())).findFirst().orElseThrow();
+        assertThatThrownBy(() -> trash.restore(entry.id(), entry.deletedAt() - 1)).isInstanceOf(RuntimeException.class);
+        trash.restore(entry.id(), entry.deletedAt());
+        var restored = tickets.findById(child.getId()).orElseThrow();
+        assertThat(restored.getTimeTaken()).isEqualTo(60000L);
+        assertThat(restored.getStatus()).isEqualTo(PAUSED);
+        assertThat(restored.getParentId()).isEqualTo(parent.getId());
+        trash.recycle(board.getId(), restored.getId(), restored.getVersion(), null);
+        var sub = trash.list().stream().filter(e -> e.id().equals(child.getId())).findFirst().orElseThrow();
+        trash.restore(sub.id(), sub.deletedAt());
+        assertThat(tickets.findById(child.getId()).orElseThrow().getNotes()).isEqualTo("Notes");
+        var main = tickets.findById(parent.getId()).orElseThrow();
+        var updated = trash.recycle(board.getId(), main.getId(), main.getVersion(), 0);
+        assertThat(updated.getVersion()).isGreaterThan(main.getVersion());
+        assertThat(tickets.findById(main.getId()).orElseThrow().getChecklist()).isEqualTo("[]");
+        var check = trash.list().stream().filter(e -> "Test".equals(e.name())).findFirst().orElseThrow();
+        trash.restore(check.id(), check.deletedAt());
+        assertThat(tickets.findById(main.getId()).orElseThrow().getChecklist()).contains("Test");
+        trash.recycle(board.getId(), main.getId(), tickets.findById(main.getId()).orElseThrow().getVersion(), null);
+        long expired = System.currentTimeMillis() - RecycleBinService.RETENTION;
+        jdbc.update("update board_ticket set deleted_at_ms = ? where board_id = ?", expired, board.getId());
+        assertThatThrownBy(() -> trash.restore(main.getId(), expired)).isInstanceOf(RuntimeException.class);
+        bin.purgeExpired();
+        assertThat(tickets.findById(main.getId())).isEmpty();
+        assertThat(tickets.findById(child.getId())).isEmpty();
     }
 
     @Test void globalTimerAndDailyHistory() throws Exception {

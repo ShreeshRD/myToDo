@@ -1,10 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ProjectBoards from '../ProjectBoards';
-import { popOutSubtask, addBoardTickets, configureBoard, getBoards, saveTicket } from '../../service';
+import { recycleBoardItem, popOutSubtask, addBoardTickets, configureBoard, getBoards, saveTicket } from '../../service';
 
 const mockSync = jest.fn();
-jest.mock('../../service', () => ({ popOutSubtask: jest.fn(), addBoardTickets: jest.fn(), getBoards: jest.fn(), configureBoard: jest.fn(), saveTicket: jest.fn() }));
+jest.mock('../../service', () => ({ recycleBoardItem: jest.fn(), popOutSubtask: jest.fn(), addBoardTickets: jest.fn(), getBoards: jest.fn(), configureBoard: jest.fn(), saveTicket: jest.fn() }));
 jest.mock('../../contexts/StopwatchContext', () => ({
     useStopwatch: () => ({ active: { id: 'session', ticketId: 't' }, elapsed: 60000, sync: mockSync })
 }));
@@ -96,7 +96,7 @@ test('parent totals include checklist and linked points without adding the paren
         {...parent,id:'c',parentId:'p',ticketNumber:2,title:'Code',checklist:'[]'}]}]);
     render(view);
     fireEvent.click(await screen.findByText('5 points'));
-    expect(screen.getByText('Subtask total')).toBeTruthy();
+    expect(screen.getByLabelText('Subtask total')).toBeTruthy();
     expect(screen.queryByLabelText('Points')).toBeNull();
     expect(screen.getByRole('checkbox',{name:'Code'})).toBeTruthy();
 });
@@ -113,6 +113,23 @@ test('grouped tickets appear under their parent and can change status independen
     fireEvent.click(screen.getByLabelText('Complete Child'));
     await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b',expect.objectContaining({id:'c',parentId:'p',status:'DONE'})));
     await waitFor(() => expect(screen.getByLabelText('Parent').hasAttribute('disabled')).toBe(false));
+});
+
+test('delete a saved subtask without losing pending ticket changes', async () => {
+    const ticket = {id:'p',version:1,title:'Parent',status:'TODO',timeTaken:0,ticketNumber:1,
+        checklist:JSON.stringify([{title:'Draft',points:2,done:false}])};
+    (getBoards as jest.Mock).mockResolvedValue([{...board,tickets:[ticket]}]);
+    (recycleBoardItem as jest.Mock).mockResolvedValue({...ticket,version:2,checklist:'[]'});
+    render(view);
+    fireEvent.click(await screen.findByText('Parent'));
+    fireEvent.change(screen.getByLabelText('Title'), {target:{value:'Changed'}});
+    fireEvent.click(screen.getByLabelText('Delete Draft'));
+    await waitFor(() => expect(screen.queryByLabelText('Delete Draft')).toBeNull());
+    expect(recycleBoardItem).toHaveBeenCalledWith('b','p',1,0);
+    fireEvent.click(screen.getByText('Save ticket'));
+    await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b',expect.objectContaining({
+        title:'Changed',version:2,checklist:[]
+    })));
 });
 
 test('enable a project and create a ticket with estimate and checklist', async () => {

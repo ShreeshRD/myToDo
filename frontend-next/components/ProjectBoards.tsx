@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MdAdd, MdOpenInNew, MdExpandMore, MdPlaylistAdd, MdChevronLeft, MdChevronRight, MdDeleteOutline } from 'react-icons/md';
-import { popOutSubtask, addBoardTickets, configureBoard, getBoards, saveTicket } from '../service';
+import { recycleBoardItem, popOutSubtask, addBoardTickets, configureBoard, getBoards, saveTicket } from '../service';
 import { useStopwatch } from '../contexts/StopwatchContext';
 import { formatTimeTaken } from '../lib/dateHelpers';
 import { formatMinutes } from '../lib/taskHelpers';
@@ -77,7 +77,13 @@ function CheckPoints({title, value, change}: {title: string; value?: number | nu
     </select>;
 }
 
-function TicketEditor({ draft, running, close, save, busy, error, tickets, updateChild }: {
+function TrashButton({name, onClick, disabled}: {name: string; onClick(): void; disabled?: boolean}) {
+    return <button type="button" className="pb-trash" disabled={disabled} onClick={onClick}
+        title="Move to Recycle Bin" aria-label={'Delete ' + name}><MdDeleteOutline aria-hidden="true"/></button>;
+}
+
+function TicketEditor({ draft, running, close, save, busy, error, tickets, updateChild, recycle }: {
+    recycle(ticket: Draft, index?: number, done?: () => void): void;
     updateChild(t: Ticket): void;
     tickets: Ticket[];
     draft: Draft; running: boolean; close(): void; save(value: Draft): void; busy: boolean; error: string;
@@ -99,7 +105,7 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets, updat
         setEntry('');
         setEntryPoints(1);
     }
-    return <dialog ref={dialog} aria-label="Ticket editor" onCancel={event => busy ? event.preventDefault() : close()}>
+    return <dialog className="pb-editor" ref={dialog} aria-label="Ticket editor" onCancel={event => busy ? event.preventDefault() : close()}>
         <form onSubmit={event => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
@@ -112,48 +118,58 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets, updat
             });
         }}>
             <fieldset disabled={busy}>
-            <h2>{draft.id ? 'Edit ticket' : 'Add item to ' + labels[status]}</h2>
-            <label>Title<input autoFocus name="title" required pattern=".*\S.*" maxLength={200} defaultValue={draft.title}/></label>
-            <label>Description<textarea name="notes" rows={4} defaultValue={draft.notes}/></label>
-            <div className="pb-row">
-                {draft.id && <label>Status<select name="status" value={status} onChange={e => setStatus(e.target.value as Status)}>
-                    {stages.map(s => <option key={s} value={s}>{labels[s]}</option>)}
-                </select></label>}
-                <label>Priority<select name="priority" defaultValue={draft.priority}>
-                    {priorities.map((p,i) => <option key={p} value={i}>{p}</option>)}
-                </select></label>
+            <div className="pb-editor-title">
+                <input autoFocus aria-label="Title" name="title" placeholder={'Add item to ' + labels[status]}
+                    required pattern=".*\S.*" maxLength={200} defaultValue={draft.title}/>
+                {draft.id && <TrashButton name={draft.title} onClick={() => recycle(draft)}/>}
             </div>
-            {hasParts ? <div className="pb-row pb-grouped"><span>Subtask total</span>
-                <strong>{pointLabel(ticketPoints({...draft, checklist:withEntry()}, children))}</strong></div>
-                : <label>Points<select name="estimate" value={estimate} onChange={e => setEstimate(Number(e.target.value))}>
-                    {points.map((minutes,i) => <option key={minutes} value={minutes}>{pointLabel(i + 1)} ({formatMinutes(minutes)})</option>)}
-                </select></label>}
+            <div className="pb-meta">
+                {draft.id && <select aria-label="Status" name="status" value={status} onChange={e => setStatus(e.target.value as Status)}>
+                    {stages.map(s => <option key={s} value={s}>{labels[s]}</option>)}
+                </select>}
+                <select aria-label="Priority" name="priority" defaultValue={draft.priority}>
+                    {priorities.map((p,i) => <option key={p} value={i}>{p}</option>)}
+                </select>
+                {hasParts ? <strong title="Subtask total" aria-label="Subtask total">
+                    {pointLabel(ticketPoints({...draft, checklist:withEntry()}, children))}</strong>
+                    : <select aria-label="Points" name="estimate" value={estimate} onChange={e => setEstimate(Number(e.target.value))}>
+                        {points.map((minutes,i) => <option key={minutes} value={minutes}>{pointLabel(i + 1)} ({formatMinutes(minutes)})</option>)}
+                    </select>}
+            </div>
             {draft.id && draft.status === 'IN_PROGRESS' && status === 'IN_PROGRESS' && !running &&
                 <label><input type="checkbox" name="resume" /> Switch timer to this ticket</label>}
-            <strong>Subtasks</strong>
-            {!!children.length && <small>Changes to linked tickets save immediately.</small>}
-            {children.map(child => <div className="pb-row pb-grouped" key={child.id}>
-                <label><input type="checkbox" checked={child.status === 'DONE'}
-                    onChange={e => updateChild({...child,status:e.target.checked ? 'DONE' : 'TODO'})}/> {child.title}</label>
-                <small>{labels[child.status]}</small>
-                {child.checklist.length ? <small>{pointLabel(ticketPoints(child))}</small> :
-                    <CheckPoints title={child.title} value={ticketPoints(child)}
-                        change={n => updateChild({...child,estimatedMinutes:points[n-1]})}/>}
-            </div>)}
-            {checks.map((check,i) => <div key={i} className="pb-row pb-check">
-                <label><input type="checkbox" checked={check.done} onChange={() =>
-                    setChecks(checks.map(c => c === check ? {...c, done: !c.done} : c))}/>
-                    <span>{check.title}</span></label>
-                <CheckPoints title={check.title} value={check.points} change={points =>
-                    setChecks(checks.map(c => c === check ? {...c, points} : c))}/>
-                <button type="button" title="Remove subtask" aria-label={'Remove ' + check.title}
-                    onClick={() => setChecks(checks.filter(c => c !== check))}><MdDeleteOutline aria-hidden="true"/>Remove</button>
-            </div>)}
-            <div className="pb-row">
+            <details open={!!draft.notes}>
+                <summary>{draft.notes ? 'Description' : 'Add description'}</summary>
+                <textarea name="notes" aria-label="Description" rows={2} defaultValue={draft.notes}/>
+            </details>
+            <div className="pb-sublist">
+                {children.map(child => <div className="pb-line" key={child.id}>
+                    <label title={labels[child.status]}><input type="checkbox" checked={child.status === 'DONE'}
+                        onChange={e => updateChild({...child,status:e.target.checked ? 'DONE' : 'TODO'})}/>
+                        <span>{child.title}</span></label>
+                    {child.checklist.length ? <small>{pointLabel(ticketPoints(child))}</small> :
+                        <CheckPoints title={child.title} value={ticketPoints(child)}
+                            change={n => updateChild({...child,estimatedMinutes:points[n-1]})}/>}
+                    <TrashButton name={child.title} onClick={() => recycle(child)}/>
+                </div>)}
+                {checks.map((check,i) => <div key={i} className="pb-line">
+                    <label><input type="checkbox" checked={check.done} onChange={() =>
+                        setChecks(checks.map(c => c === check ? {...c, done: !c.done} : c))}/>
+                        <span>{check.title}</span></label>
+                    <CheckPoints title={check.title} value={check.points} change={points =>
+                        setChecks(checks.map(c => c === check ? {...c, points} : c))}/>
+                    <TrashButton name={check.title} onClick={() => {
+                        const remove = () => setChecks(checks.filter(c => c !== check));
+                        if (i < draft.checklist.length) recycle(draft, i, remove);
+                        else remove();
+                    }}/>
+                </div>)}
+            </div>
+            <div className="pb-line pb-entry">
                 <input maxLength={200} placeholder="Add a subtask" aria-label="New subtask" value={entry} onChange={e => setEntry(e.target.value)}
                     onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add(); } }}/>
                 <CheckPoints title="new subtask" value={entryPoints} change={setEntryPoints}/>
-                <button type="button" onClick={add}>Add</button>
+                <button type="button" aria-label="Add subtask" disabled={!entry.trim()} onClick={add}><MdAdd/></button>
             </div>
             {error && <p role="alert">{error}</p>}
             <footer className="pb-row">
@@ -237,6 +253,17 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
         const parent = ticket.parentId;
         if (parent) setExpanded(prev => prev.includes(parent) ? prev : [...prev, parent]);
     });
+    function recycle(ticket: Draft, index?: number, done?: () => void) {
+        if (!board || !ticket.id) return;
+        const keep = index !== undefined || ticket.id !== draft?.id;
+        change(async () => {
+            const updated = await recycleBoardItem(board.id, ticket.id, ticket.version, index);
+            if (index !== undefined && draft?.id === ticket.id) {
+                edit(current => current && {...current, version: updated.version, checklist: JSON.parse(updated.checklist)});
+                done?.();
+            }
+        }, keep);
+    }
     function dragProps(ticket: Ticket) {
         return {
             draggable: !busy,
@@ -354,6 +381,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                     <small>{pointLabel(ticketPoints(t,children))}</small>
                                 </span>
                             </button>
+                            <TrashButton name={t.title} disabled={busy} onClick={() => recycle(t)}/>
                             {total > 0 && <button className="pb-expand" aria-expanded={open}
                                 aria-label={(open ? 'Collapse' : 'Expand') + ' subtasks for ' + t.title}
                                 onClick={() => setExpanded(prev => open ? prev.filter(id => id !== t.id) : [...prev,t.id])}>
@@ -365,6 +393,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                     <label><input type="checkbox" checked={c.done} onChange={() => update(i,{done:!c.done})}/>
                                         <span>{c.title}</span></label>
                                     <CheckPoints title={c.title} value={c.points} change={points => update(i,{points})}/>
+                                    <TrashButton name={c.title} onClick={() => recycle(t,i)}/>
                                     <button title="Pop out as a ticket" aria-label={'Pop out ' + c.title}
                                         onClick={() => change(() => popOutSubtask(board.id, t.id, t.version, i))}>
                                         <MdOpenInNew/> Pop out</button>
@@ -385,6 +414,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                         onChange={e => move(child,e.target.value as Status)}>
                                         {stages.map(s => <option key={s} value={s}>{labels[s]}</option>)}
                                     </select>
+                                    <TrashButton name={child.title} onClick={() => recycle(child)}/>
                                     <button aria-label={'Pop out ' + child.title} onClick={() => save({...child,parentId:null})}>
                                         <MdOpenInNew/> Pop out</button>
                                 </div>)}
@@ -443,7 +473,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
             </div>)}
             {!!boards?.length && <small>Disabling a board pauses work and keeps its tickets.</small>}
         </dialog>
-        {draft && board && <TicketEditor updateChild={child => change(() => saveTicket(board.id, child), true)}
+        {draft && board && <TicketEditor recycle={recycle} updateChild={child => change(() => saveTicket(board.id, child), true)}
             tickets={board.tickets} draft={draft} running={active?.ticketId === draft.id} close={() => edit(undefined)} save={save} busy={busy} error={error}/>}
     </section>;
 }

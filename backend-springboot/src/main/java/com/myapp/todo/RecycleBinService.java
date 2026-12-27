@@ -69,5 +69,6 @@ public class RecycleBinService {
         jdbc.update("delete from subtask where task_id in (" + expired + ")", cutoff);
         jdbc.update("delete from task_event where task_id in (" + expired + ")", cutoff);
         jdbc.update("delete from todo_item where deleted_at_ms <= ?", cutoff);
+        jdbc.update("delete from board_ticket where deleted_at_ms <= ?", cutoff);
     }
 }
