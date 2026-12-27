@@ -61,6 +61,34 @@ test('expanded cards show points and can pop out a saved subtask', async () => {
     await waitFor(() => expect(screen.getByLabelText('Parent').hasAttribute('disabled')).toBe(false));
 });
 
+test('drop on a card groups without moving to its column, and a lane drop detaches', async () => {
+    const parent = {id:'p', version:1, title:'Main', status:'TODO', timeTaken:0, ticketNumber:1, checklist:'[]'};
+    const child = {...parent,id:'c',title:'Child',ticketNumber:2,status:'PAUSED'};
+    const list = jest.fn().mockReturnValue([{...board,tickets:[parent,child]}]);
+    (getBoards as jest.Mock).mockImplementation(async () => list());
+    (saveTicket as jest.Mock).mockClear();
+    render(view);
+    const source = await screen.findByRole('button',{name:'Child'});
+    const target = screen.getByRole('button',{name:'Main'});
+    const dataTransfer = {setData: jest.fn()};
+    fireEvent.dragStart(source,{dataTransfer});
+    fireEvent.dragOver(target,{dataTransfer});
+    expect(target.closest('article')?.classList.contains('pb-drop')).toBe(true);
+    list.mockReturnValue([{...board,tickets:[parent,{...child,parentId:'p'}]}]);
+    fireEvent.drop(target,{dataTransfer});
+    await screen.findByLabelText('Status for Child');
+    const nested = screen.getByRole('button',{name:'Child'});
+    expect(saveTicket).toHaveBeenCalledTimes(1);
+    expect(saveTicket).toHaveBeenCalledWith('b',expect.objectContaining({id:'c',parentId:'p',status:'PAUSED'}));
+    fireEvent.dragStart(nested,{dataTransfer});
+    fireEvent.drop(target,{dataTransfer});
+    expect(saveTicket).toHaveBeenCalledTimes(1);
+    fireEvent.dragStart(nested,{dataTransfer});
+    fireEvent.drop(screen.getByRole('region',{name:'Backlog'}),{dataTransfer});
+    await waitFor(() => expect(saveTicket).toHaveBeenLastCalledWith('b',expect.objectContaining({id:'c',parentId:null,status:'BACKLOG'})));
+    (getBoards as jest.Mock).mockReset();
+});
+
 test('grouped tickets appear under their parent and can change status independently', async () => {
     const parent = {id:'p',version:1,title:'Parent',status:'TODO',timeTaken:0,ticketNumber:1,checklist:'[]'};
     (getBoards as jest.Mock).mockResolvedValue([{...board,tickets:[parent,
@@ -82,6 +110,7 @@ test('enable a project and create a ticket with estimate and checklist', async (
     expect(configureBoard).toHaveBeenCalledWith('Work', true);
     fireEvent.click(await screen.findByRole('button', {name: 'Add item to Todo'}));
     expect(screen.queryByLabelText('Status')).toBeNull();
+    expect(screen.queryByLabelText('Parent ticket')).toBeNull();
     for (const [label,value] of [['Title','Deploy'],['Points','30'],['New subtask','Review'],['Points for new subtask','3']]) {
         fireEvent.change(screen.getByLabelText(label), { target: {value} });
     }

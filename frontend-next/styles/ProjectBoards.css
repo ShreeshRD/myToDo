@@ -134,6 +134,23 @@
     overflow: hidden;
 }
 .pb-ticket:hover, .pb-ticket:focus-within { border-color: color-mix(in srgb, var(--dot) 55%, var(--line)); }
+.pb-ticket.pb-drop {
+    position: relative;
+    outline: 2px solid var(--dot);
+    outline-offset: -2px;
+}
+.pb-ticket.pb-drop::after {
+    content: 'Drop as subtask';
+    position: absolute;
+    inset: auto 2px 2px;
+    padding: 6px;
+    background: color-mix(in srgb, var(--dot) 20%, var(--surface));
+    color: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    pointer-events: none;
+}
 .pb-ticket button {
     background: transparent;
     border: 0;

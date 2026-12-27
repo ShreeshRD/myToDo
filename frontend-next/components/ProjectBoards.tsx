@@ -79,7 +79,6 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
     const [entry, setEntry] = useState('');
     const [entryPoints, setEntryPoints] = useState<number>();
     const children = draft.id ? tickets.filter(t => t.parentId === draft.id) : [];
-    const parents = tickets.filter(t => !t.parentId && t.id !== draft.id);
     const estimate = draft.estimatedMinutes || 0;
     useEffect(() => { dialog.current?.showModal(); }, []);
     function withEntry() {
@@ -95,7 +94,7 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
             save({
-                parentId: String(data.get('parent') || '') || null,
+                parentId: draft.parentId ?? null,
                 id: draft.id, version: draft.version, title: String(data.get('title')).trim(),
                 notes: String(data.get('notes')), priority: Number(data.get('priority')),
                 status, resume: data.has('resume'), checklist: withEntry(),
@@ -121,10 +120,6 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
             </select></label>
             {draft.id && draft.status === 'IN_PROGRESS' && status === 'IN_PROGRESS' && !running &&
                 <label><input type="checkbox" name="resume" /> Switch timer to this ticket</label>}
-            {!children.length && !!parents.length && <label>Parent ticket<select name="parent" defaultValue={draft.parentId || ''}>
-                <option value="">Standalone ticket</option>
-                {parents.map(t => <option key={t.id} value={t.id}>{t.title} (#{t.ticketNumber})</option>)}
-            </select></label>}
             <strong>Subtasks</strong>
             {children.map(child => <div className="pb-row pb-grouped" key={child.id}>
                 <span>{child.title}</span><small>{labels[child.status]}</small>
@@ -159,6 +154,8 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     const [boards, setBoards] = useState<Board[]>();
     const [selection, select] = useState('');
     const [bulk, setBulk] = useState<Status>();
+    const [dragging, setDragging] = useState<Ticket>();
+    const [target, setTarget] = useState<string>();
     const [expanded, setExpanded] = useState<string[]>([]);
     const [collapsed, setCollapsed] = useState<Status[]>([]);
     const [draft, edit] = useState<Draft>();
@@ -224,6 +221,21 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
         const parent = ticket.parentId;
         if (parent) setExpanded(prev => prev.includes(parent) ? prev : [...prev, parent]);
     });
+    function dragProps(ticket: Ticket) {
+        return {
+            draggable: !busy,
+            onDragStart(event: React.DragEvent) {
+                event.dataTransfer.setData('text/plain', ticket.id);
+                event.dataTransfer.effectAllowed = 'move';
+                setDragging(ticket);
+            },
+            onDragEnd: clearDrag
+        };
+    }
+    function clearDrag() {
+        setDragging(undefined);
+        setTarget(undefined);
+    }
     const move = (ticket: Ticket, status: Status) => {
         if (ticket.status !== status) save({...ticket, status});
     };
@@ -259,10 +271,16 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                 const title = labels[status];
                 const folded = collapsed.includes(status);
                 return <section key={status} className={folded ? 'pb-folded' : ''} aria-label={title}
-                    onDragOver={e => e.preventDefault()} onDrop={e => {
+                    onDragOver={e => {
+                        if (!dragging) return;
                         e.preventDefault();
-                        const ticket = board.tickets.find(t => t.id === e.dataTransfer.getData('text/plain'));
-                        if (ticket) move(ticket, status);
+                        setTarget(undefined);
+                    }} onDrop={e => {
+                        e.preventDefault();
+                        clearDrag();
+                        if (!dragging) return;
+                        if (dragging.parentId) save({...dragging, parentId: null, status});
+                        else move(dragging, status);
                     }}>
                     <div className="pb-lane-head">
                         <h3>{title}</h3>
@@ -286,9 +304,33 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                         const open = expanded.includes(t.id);
                         const update = (index: number, patch: Partial<Check>) => save({...t,
                             checklist: t.checklist.map((c,i) => i === index ? {...c, ...patch} : c)});
-                        return <article key={t.id} className="pb-ticket">
+                        const canGroup = dragging && dragging.id !== t.id && dragging.parentId !== t.id && !groups.has(dragging.id);
+                        return <article key={t.id} className={target === t.id ? 'pb-ticket pb-drop' : 'pb-ticket'}
+                            onDragOver={e => {
+                                if (!dragging) return;
+                                e.stopPropagation();
+                                if (!canGroup) {
+                                    setTarget(undefined);
+                                    return;
+                                }
+                                e.preventDefault();
+                                setTarget(t.id);
+                            }}
+                            onDragLeave={e => {
+                                if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) {
+                                    setTarget(current => current === t.id ? undefined : current);
+                                }
+                            }}
+                            onDrop={e => {
+                                if (!dragging) return;
+                                e.preventDefault();
+                                e.stopPropagation();
+                                clearDrag();
+                                if (!canGroup) return;
+                                save({...dragging, parentId: t.id});
+                            }}>
                             <button type="button" className="pb-card" aria-label={t.title} disabled={busy} onClick={() => edit(t)}
-                                draggable={!busy} onDragStart={e => e.dataTransfer.setData('text/plain', t.id)}>
+                                {...dragProps(t)}>
                                 {t.priority > 0 && <small>{priorities[t.priority]}</small>}
                                 <span className="pb-title">{t.title}</span>
                                 <span className="pb-row">
@@ -312,7 +354,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                         <MdOpenInNew/> Pop out</button>
                                 </div>)}
                                 {children.map(child => <div className="pb-part" key={child.id}>
-                                    <button className="pb-child" onClick={() => edit(child)}>
+                                    <button className="pb-child" {...dragProps(child)} onClick={() => edit(child)}>
                                         {active?.ticketId === child.id && <span aria-label="Timer running">&#9679; </span>}
                                         {child.title}{!!child.estimatedMinutes && <small> · {pointLabel(child.estimatedMinutes)}</small>}
                                     </button>
