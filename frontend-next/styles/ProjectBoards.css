@@ -113,6 +113,9 @@
     text-align: right;
     border-radius: 5px 5px 0 0;
 }
+.pb-pages { display: flex; justify-content: end; align-items: center; gap: 6px; }
+.pb-pages button { display: flex; background: transparent; border: 0; padding: 0 4px; font-size: 16px; }
+.pb-pages button:disabled { cursor: default; opacity: .35; }
 .pb-lanes .pb-folded { flex: 0 0 44px; }
 .pb-folded .pb-lane-head { flex-direction: column-reverse; gap: 12px; padding: 6px 0 14px; }
 .project-boards .pb-folded h3 { writing-mode: vertical-rl; margin: 0; }

@@ -20,12 +20,17 @@ test('shows the last three moves in order and combines daily totals across board
         timeTaken: 0, lastDoneAt
     }));
     (getBoards as jest.Mock).mockResolvedValue([
-        {...board, tickets, doneCounts: {[today]: 4}},
+        {...board, tickets: [...tickets,{id:'sub',title:'Follow up',parentId:'3',status:'TODO',checklist:'[]',timeTaken:0}], doneCounts: {[today]: 4}},
         {...board, id: 'other', project: 'Other', enabled: false, doneCounts: {[today]: 2}}
     ]);
     render(view);
     const cards = await screen.findAllByRole('button', {name: /^Card /});
     expect(cards.map(c => c.querySelector(".pb-title")?.textContent)).toEqual(['Card 1', 'Card 2', 'Card 0']);
+    fireEvent.click(screen.getByLabelText('Older done tickets'));
+    fireEvent.click(screen.getByLabelText('Expand subtasks for Card 3'));
+    expect(screen.getByLabelText('Status for Follow up')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Newer done tickets'));
+    expect(screen.queryByText('Follow up')).toBeNull();
     expect(screen.getByTitle(today + ': 6 points completed across all boards').className).toContain('intensity-5');
 });
 

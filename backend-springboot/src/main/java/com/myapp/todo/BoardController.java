@@ -30,7 +30,10 @@ public class BoardController {
     }
 
     public record Settings(String project, boolean enabled, String archiveId) {}
-    public record Check(String title, boolean done, Integer points) {
+    public record Check(String title, boolean done, Integer points, String id, boolean covered) {
+        public Check(String title, boolean done, Integer points) {
+            this(title, done, points, null, false);
+        }
         public Check {
             if (points == null) points = 1;
         }
@@ -155,6 +158,7 @@ public class BoardController {
             child.setBoardId(boardId);
             child.setTicketNumber(tickets.nextNumber(boardId));
             child.setTitle(check.title());
+            child.setCovered(check.covered());
             child.setNotes("");
             child.setChecklist("[]");
             child.setEstimatedMinutes(switch (check.points()) {
@@ -174,23 +178,30 @@ public class BoardController {
     }
 
     @PutMapping("/{boardId}/tickets")
-    public BoardTicket save(@PathVariable String boardId, @RequestBody Edit edit)
+    public BoardTicket saveRequest(@PathVariable String boardId, @RequestBody com.fasterxml.jackson.databind.JsonNode body)
             throws com.fasterxml.jackson.core.JsonProcessingException {
+        var edit = json.treeToValue(body, Edit.class);
         synchronized (timer) {
-            return saveLocked(boardId, edit);
+            return saveLocked(boardId, edit, body.has("parentId"));
         }
     }
 
-    private BoardTicket saveLocked(String boardId, Edit edit)
+    BoardTicket save(String boardId, Edit edit) throws com.fasterxml.jackson.core.JsonProcessingException {
+        synchronized (timer) {
+            return saveLocked(boardId, edit, true);
+        }
+    }
+
+    private BoardTicket saveLocked(String boardId, Edit edit, boolean parentSpecified)
             throws com.fasterxml.jackson.core.JsonProcessingException {
         timer.expire();
         var board = boards.findById(boardId).filter(ProjectBoard::isEnabled)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if (edit.title() == null || edit.title().isBlank() || edit.title().length() > 200 ||
+        if (edit.title() == null || edit.title().isBlank() ||
                 edit.status() == null || edit.priority() < 0 || edit.priority() > 3 ||
                 (edit.estimatedMinutes() != null && edit.estimatedMinutes() < 1) ||
                 (edit.checklist() != null && edit.checklist().stream().anyMatch(
-                        c -> c == null || c.title() == null || c.title().isBlank() || c.title().length() > 200 ||
+                        c -> c == null || c.title() == null || c.title().isBlank() ||
                                 (c.points() != null && (c.points() < 1 || c.points() > 3)))))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid ticket");
         BoardTicket ticket;
@@ -206,14 +217,18 @@ public class BoardController {
             if (!ticket.getVersion().equals(edit.version()))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Ticket changed");
         }
+        if (edit.title().length() > 200 && !edit.title().equals(ticket.getTitle()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Title too long");
+        String parentId = parentSpecified ? edit.parentId() : ticket.getParentId();
         // Only top-level tickets on this board can own other tickets.
-        if (edit.parentId() != null && (edit.parentId().equals(ticket.getId())
-                || existing.stream().noneMatch(t -> edit.parentId().equals(t.getId()) && t.getParentId() == null)
+        if (parentId != null && (parentId.equals(ticket.getId())
+                || existing.stream().noneMatch(t -> parentId.equals(t.getId()) && t.getParentId() == null)
                 || existing.stream().anyMatch(t -> ticket.getId().equals(t.getParentId()))))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid parent ticket");
-        long earned = earnedPoints(ticket, edit, existing);
-        boolean detached = ticket.getParentId() != null && edit.parentId() == null;
-        ticket.setParentId(edit.parentId());
+        var affected = new java.util.ArrayList<BoardTicket>();
+        long earned = score(ticket, edit, existing, affected);
+        boolean detached = ticket.getParentId() != null && parentId == null;
+        ticket.setParentId(parentId);
         if (ticket.getStatus() != edit.status() || detached) {
             var location = edit.status() == BoardTicket.Status.DONE ? Location.TOP : Location.BOTTOM;
             ticket.setLaneOrder(firstPosition(existing, edit.status(), location, 1));
@@ -222,8 +237,13 @@ public class BoardController {
         ticket.setNotes(edit.notes());
         ticket.setPriority(edit.priority());
         ticket.setEstimatedMinutes(edit.estimatedMinutes() == null ? 10 : edit.estimatedMinutes());
-        ticket.setChecklist(json.writeValueAsString(edit.checklist() == null ? List.of() : edit.checklist()));
-        return timer.transition(board, ticket, edit.status(), edit.resume(), List.of(), earned);
+        if (affected.isEmpty()) return timer.transition(board, ticket, edit.status(), edit.resume(), List.of(), earned);
+        // Only a Done transition can cover linked tickets. Save all coverage
+        // changes in the same transaction as the parent's completion event.
+        return timer.retire(() -> {
+            tickets.saveAll(affected);
+            return timer.transition(board, ticket, edit.status(), edit.resume(), List.of(), earned);
+        });
     }
 
     private static int leafPoints(Integer minutes) {
@@ -234,36 +254,60 @@ public class BoardController {
         return ticket.getChecklist() == null ? List.of() : List.of(json.readValue(ticket.getChecklist(), Check[].class));
     }
 
-    // Snapshot credit at completion. A parent covers only work not already
-    // credited by a checkbox or a linked ticket's own Done transition.
-    private long earnedPoints(BoardTicket ticket, Edit edit, List<BoardTicket> existing)
+    // Coverage travels with unfinished work, even when it leaves its parent.
+    private long score(BoardTicket ticket, Edit edit, List<BoardTicket> existing, List<BoardTicket> affected)
             throws com.fasterxml.jackson.core.JsonProcessingException {
-        if (ticket.getStatus() == BoardTicket.Status.DONE ||
-                existing.stream().anyMatch(t -> t.getId().equals(edit.parentId())
-                        && t.getStatus() == BoardTicket.Status.DONE)) return 0;
-        boolean finishing = edit.status() == BoardTicket.Status.DONE;
-        var previous = new HashMap<String, Integer>();
-        for (var check : checks(ticket)) {
-            if (check.done()) previous.merge(check.title(), 1, Integer::sum);
-        }
-        List<Check> current = edit.checklist() == null ? List.of() : edit.checklist();
+        boolean wasDone = ticket.getStatus() == BoardTicket.Status.DONE;
+        boolean finishing = !wasDone && edit.status() == BoardTicket.Status.DONE;
+        boolean reopening = wasDone && edit.status() != BoardTicket.Status.DONE;
+        if (reopening) ticket.setCovered(false);
+
+        var before = checks(ticket);
+        var current = edit.checklist() == null ? List.<Check>of() : edit.checklist();
+        var saved = new java.util.ArrayList<Check>();
         long earned = 0;
-        for (var check : current) {
-            if (!check.done()) continue;
-            if (previous.getOrDefault(check.title(), 0) > 0) previous.merge(check.title(), -1, Integer::sum);
-            else earned += check.points();
+        // Existing checks can only be removed through the versioned recycle
+        // and pop-out endpoints. Older clients preserve order but omit IDs.
+        if (current.size() < before.size())
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Reload the checklist");
+        for (int i = 0; i < current.size(); i++) {
+            Check item = current.get(i);
+            Check old = i < before.size() ? before.get(i) : null;
+            if (old != null && (!old.title().equals(item.title()) ||
+                    (item.id() != null && !item.id().equals(old.id()))))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Checklist changed");
+            if (old == null && item.title().length() > 200)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Subtask title too long");
+            String id = old != null && old.id() != null ? old.id() : UUID.randomUUID().toString();
+            boolean checked = old != null && old.done();
+            boolean covered = old != null && old.covered() && !reopening;
+            if (!checked && !covered && (item.done() || finishing)) earned += item.points();
+            saved.add(new Check(item.title(), item.done(), item.points(), id, !item.done() && (finishing || covered)));
         }
+        ticket.setChecklist(json.writeValueAsString(saved));
         if (!finishing) return earned;
-        boolean hasParts = !current.isEmpty();
-        for (var check : current) if (!check.done()) earned += check.points();
+
+        boolean hasParts = !saved.isEmpty();
         for (var child : existing) {
             if (!ticket.getId().equals(child.getParentId())) continue;
             hasParts = true;
             if (child.getStatus() == BoardTicket.Status.DONE) continue;
             var parts = checks(child);
-            if (parts.isEmpty()) earned += leafPoints(child.getEstimatedMinutes());
-            else for (var part : parts) if (!part.done()) earned += part.points();
+            if (parts.isEmpty()) {
+                if (Boolean.TRUE.equals(child.getCovered())) continue;
+                earned += leafPoints(child.getEstimatedMinutes());
+                child.setCovered(true);
+            } else {
+                var updated = new java.util.ArrayList<Check>();
+                for (var part : parts) {
+                    if (!part.done() && !part.covered()) earned += part.points();
+                    updated.add(new Check(part.title(), part.done(), part.points(), part.id(), !part.done()));
+                }
+                child.setChecklist(json.writeValueAsString(updated));
+            }
+            affected.add(child);
         }
-        return hasParts ? earned : leafPoints(edit.estimatedMinutes());
+        if (!hasParts && !Boolean.TRUE.equals(ticket.getCovered())) earned += leafPoints(edit.estimatedMinutes());
+        return earned;
     }
 }

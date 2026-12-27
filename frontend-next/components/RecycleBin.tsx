@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { timerChanged } from '../lib/inProgressTimer';
 import { MdOutlineDelete, MdRestore } from 'react-icons/md';
-import { listRecycledTasks, restoreTask } from '../service';
+import { listRecycledBoardItems, listRecycledTasks, restoreTask } from '../service';
 import '../styles/recycleBin.scss';
 
 type Entry = {
@@ -23,16 +23,24 @@ const timestamp = new Intl.DateTimeFormat(undefined, {
 
 export default function RecycleBin({ refreshTasks }: { refreshTasks: () => Promise<boolean> }) {
     const [entries, setEntries] = useState<Entry[] | null>(null);
-    const [loadFailed, setLoadFailed] = useState(false);
+    const [loadError, setLoadError] = useState('');
     const [attempt, setAttempt] = useState(0);
     const [restoring, setRestoring] = useState<number | string | null>(null);
     const [notice, setNotice] = useState('');
 
     useEffect(() => {
         let active = true;
-        listRecycledTasks().then((rows: Entry[]) => {
-            if (active) setEntries(rows);
-        }).catch(() => { if (active) setLoadFailed(true); });
+        Promise.allSettled([listRecycledTasks(), listRecycledBoardItems()]).then(([tasks, boards]) => {
+            if (!active) return;
+            const missing = [];
+            const rows: Entry[] = [];
+            if (tasks.status === 'fulfilled') rows.push(...tasks.value);
+            else missing.push('tasks');
+            if (boards.status === 'fulfilled') rows.push(...boards.value);
+            else missing.push('board items');
+            setLoadError(missing.length ? 'Could not load deleted ' + missing.join(' or ') + '.' : '');
+            setEntries(rows.sort((a,b) => b.deletedAt - a.deletedAt));
+        });
         return () => { active = false; };
     }, [attempt]);
 
@@ -73,11 +81,9 @@ export default function RecycleBin({ refreshTasks }: { refreshTasks: () => Promi
             <h1 id="bin-heading">Recycle Bin</h1>
             <p>Tasks, tickets and subtasks can be restored for 7 days.</p>
             {notice && <p role="status" className="bin-notice">{notice}</p>}
-            {loadFailed ? <p role="alert">Could not load deleted tasks. <button onClick={() => {
-                setLoadFailed(false);
-                setAttempt(n => n + 1);
-            }}>Retry</button></p> : !entries ? <p role="status">Loading deleted tasks…</p> :
-            entries.length === 0 ? <div className="bin-empty">
+            {loadError && <p role="alert">{loadError} <button onClick={() => setAttempt(n => n + 1)}>Retry</button></p>}
+            {!entries ? <p role="status">Loading deleted tasks…</p> :
+            entries.length === 0 && !loadError ? <div className="bin-empty">
                 <MdOutlineDelete aria-hidden="true" size={36} />
                 <strong>Your Recycle Bin is empty</strong>
             </div> : entries.map(entry => (

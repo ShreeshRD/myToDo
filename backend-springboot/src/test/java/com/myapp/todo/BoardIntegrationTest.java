@@ -158,6 +158,48 @@ class BoardIntegrationTest {
         assertThat(tickets.findById(child.getId())).isEmpty();
     }
 
+    @Test void coveredWorkSurvivesDetachAndPopOutButLaterLinksStillEarnPoints() throws Exception {
+        now(-90000);
+        var board = api.configure(new BoardController.Settings("Coverage", true, null));
+        var parent = status(board, null, TODO);
+        var child = api.save(board.getId(), new BoardController.Edit(null,null,"Linked","",0,30,TODO,
+                List.of(),false,parent.getId()));
+        parent = status(board, parent, DONE);
+        var popped = api.popOut(board.getId(), parent.getId(), new BoardController.PopOut(parent.getVersion(),0));
+        now(60000);
+        for (var id : List.of(popped.getId(), child.getId())) {
+            var t = tickets.findById(id).orElseThrow();
+            t = api.save(board.getId(), new BoardController.Edit(id,t.getVersion(),t.getTitle(),"",0,
+                    t.getEstimatedMinutes(),TODO,List.of(),false,null));
+            api.save(board.getId(), new BoardController.Edit(id,t.getVersion(),t.getTitle(),"",0,
+                    t.getEstimatedMinutes(),DONE,List.of(),false,null));
+        }
+        var late = api.save(board.getId(), new BoardController.Edit(null,null,"Later","",0,30,TODO,
+                List.of(),false,parent.getId()));
+        var body = new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()
+                .put("id",late.getId()).put("version",late.getVersion()).put("title","Later")
+                .put("status","DONE").put("estimatedMinutes",30);
+        assertThat(api.saveRequest(board.getId(),body).getParentId()).isEqualTo(parent.getId());
+        var totals = api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow().doneCounts();
+        assertThat(totals).containsEntry(DAY.toString(),3L).containsEntry(DAY.plusDays(1).toString(),2L);
+    }
+
+    @Test void duplicateTitlesAndLegacyChecksAreIndependent() throws Exception {
+        now(-12000);
+        var board = api.configure(new BoardController.Settings("Legacy",true,null));
+        var original = status(board,null,TODO);
+        String longTitle = "a".repeat(201);
+        original.setChecklist("[{\"title\":\"" + longTitle + "\",\"done\":false}]");
+        original = tickets.save(original);
+        for (boolean first : List.of(true,false)) {
+            original = api.save(board.getId(),new BoardController.Edit(original.getId(),original.getVersion(),
+                    "Test","",0,10,TODO,List.of(new BoardController.Check(longTitle,false,1),
+                    new BoardController.Check("Test",first,1),new BoardController.Check("Test",!first,3)),false,null));
+        }
+        assertThat(api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow()
+                .doneCounts()).containsEntry(DAY.toString(),4L);
+    }
+
     @Test void globalTimerAndDailyHistory() throws Exception {
         now(-240000);
         projects.initialize(List.of("Web", "Other"));

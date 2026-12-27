@@ -98,12 +98,8 @@ export const saveTicket = (board, ticket) => globalMutationQueue.enqueue(() =>
 export const recycleBoardItem = (board, id, version, index) => globalMutationQueue.enqueue(async () =>
     (await axios.delete(`${API_URL}/boards/${board}/tickets/${id}`, { params: { version, index } })).data);
 
-export const listRecycledTasks = async () => {
-    const [tasks, boardItems] = await Promise.all([
-        axios.get(`${API_URL}/recycle-bin`), axios.get(`${API_URL}/boards/recycle-bin`)
-    ]);
-    return [...tasks.data, ...boardItems.data].sort((a,b) => b.deletedAt - a.deletedAt);
-};
+export const listRecycledTasks = async () => (await axios.get(`${API_URL}/recycle-bin`, {timeout: 10000})).data;
+export const listRecycledBoardItems = async () => (await axios.get(`${API_URL}/boards/recycle-bin`, {timeout: 10000})).data;
 
 export const restoreTask = (id, deletedAt) => globalMutationQueue.enqueue(() => {
     const base = typeof id === 'string' ? 'boards/recycle-bin' : 'recycle-bin';

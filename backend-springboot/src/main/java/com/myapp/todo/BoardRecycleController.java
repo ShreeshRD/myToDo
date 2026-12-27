@@ -85,6 +85,8 @@ public class BoardRecycleController {
         row.setStatus(check.done() ? BoardTicket.Status.DONE : BoardTicket.Status.TODO);
         row.setDeletedAtMs(now);
         row.setCheckIndex(index);
+        row.setCovered(check.covered());
+        row.setCheckId(check.id());
         tickets.save(row);
     }
 
@@ -101,13 +103,14 @@ public class BoardRecycleController {
                     var checks = checks(parent.get());
                     int points = switch (ticket.getEstimatedMinutes()) { case 60 -> 3; case 30 -> 2; default -> 1; };
                     checks.add(Math.min(ticket.getCheckIndex(), checks.size()), new BoardController.Check(
-                            ticket.getTitle(), ticket.getStatus() == BoardTicket.Status.DONE, points));
+                            ticket.getTitle(), ticket.getStatus() == BoardTicket.Status.DONE, points, ticket.getCheckId(), Boolean.TRUE.equals(ticket.getCovered())));
                     writeChecks(parent.get(), checks);
                     tickets.delete(ticket);
                     return null;
                 }
                 if (parent.isEmpty() || parent.get().getParentId() != null) ticket.setParentId(null);
                 ticket.setCheckIndex(null);
+                ticket.setCheckId(null);
             }
             ticket.setDeletedAtMs(null);
             for (var child : tickets.findByDeletedWith(id)) {

@@ -23,6 +23,8 @@ public class BoardTicket {
     private Integer estimatedMinutes;
     private long timeTaken;
     private Long lastDoneAt;
+    @com.fasterxml.jackson.annotation.JsonIgnore private Boolean covered;
+    @com.fasterxml.jackson.annotation.JsonIgnore private String checkId;
     private Long laneOrder;
 
     long position() {

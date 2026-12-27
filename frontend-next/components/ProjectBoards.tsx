@@ -188,6 +188,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     const [bulk, setBulk] = useState<Status>();
     const [dragging, setDragging] = useState<Ticket>();
     const [target, setTarget] = useState<string>();
+    const [historyPage, setHistoryPage] = useState(0);
     const [expanded, setExpanded] = useState<string[]>([]);
     const [collapsed, setCollapsed] = useState<Status[]>([]);
     const [draft, edit] = useState<Draft>();
@@ -250,6 +251,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     }
     const save = (ticket: Draft) => board && change(async () => {
         await saveTicket(board.id, ticket);
+        if (ticket.status === 'DONE' && !ticket.parentId) setHistoryPage(0);
         const parent = ticket.parentId;
         if (parent) setExpanded(prev => prev.includes(parent) ? prev : [...prev, parent]);
     });
@@ -286,7 +288,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
         <header className="pb-header">
             <div className="pb-row">
             <h1>Boards</h1>
-            {boards && <select aria-label="Software project" disabled={busy || !project} value={project || ''} onChange={e => select(e.target.value)}>
+            {boards && <select aria-label="Software project" disabled={busy || !project} value={project || ''} onChange={e => { select(e.target.value); setHistoryPage(0); }}>
                 {!project && <option value="">No software projects</option>}
                 {projects.map(p => <option key={p}>{p}</option>)}
             </select>}
@@ -306,9 +308,11 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
             </div> :
             <div className="pb-lanes">{stages.map(status => {
                 const matching = board.tickets.filter(t => !t.parentId && t.status === status);
+                const lastPage = Math.max(0, Math.ceil(matching.length / 3) - 1);
+                const page = Math.min(historyPage, lastPage);
                 const cards = status === 'DONE' ? matching.sort((a, b) =>
                     (b.lastDoneAt ?? 0) - (a.lastDoneAt ?? 0) || b.ticketNumber - a.ticketNumber
-                ).slice(0, 3) : matching;
+                ).slice(page * 3, page * 3 + 3) : matching;
                 const position = (t: Ticket) => t.laneOrder ?? (status === 'DONE' ? -(t.lastDoneAt ?? t.ticketNumber) : t.ticketNumber);
                 cards.sort((a,b) => position(a) - position(b));
                 const title = labels[status];
@@ -339,7 +343,12 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                             {folded ? <MdChevronRight/> : <MdChevronLeft/>}
                         </button>
                     </div>
-                    <small className="pb-count">{cards.length < matching.length ? `Latest 3 of ${matching.length}` : matching.length}</small>
+                    <small className="pb-count">{!folded && status === 'DONE' && lastPage > 0 ?
+                        <span className="pb-pages">
+                            <button aria-label="Newer done tickets" disabled={!page} onClick={() => setHistoryPage(page - 1)}><MdChevronLeft/></button>
+                            {page * 3 + 1}–{page * 3 + cards.length} of {matching.length}
+                            <button aria-label="Older done tickets" disabled={page === lastPage} onClick={() => setHistoryPage(page + 1)}><MdChevronRight/></button>
+                        </span> : matching.length}</small>
                     {!folded && <div className="pb-stack">{cards.map(t => {
                         const children = groups.get(t.id) || [];
                         const total = t.checklist.length + children.length;
