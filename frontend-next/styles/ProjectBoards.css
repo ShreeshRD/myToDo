@@ -196,7 +196,10 @@
     border-top: 1px solid var(--line);
     font-size: 13px;
 }
-.pb-part label, .pb-part .pb-child { grid-column: 1 / -1; }
+.pb-part label, .pb-part .pb-linked { grid-column: 1 / -1; }
+.pb-linked, .pb-grouped label { display: flex; gap: 8px; align-items: center; }
+.pb-linked .pb-child { min-width: 0; flex: 1; }
+.pb-linked select { flex-shrink: 0; }
 .pb-part button { display: flex; gap: 4px; align-items: center; font-size: 12px; padding: 5px 0; }
 .pb-part .pb-child { display: block; font-size: 13px; }
 .pb-part button:hover { text-decoration: underline; }

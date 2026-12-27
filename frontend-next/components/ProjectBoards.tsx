@@ -24,9 +24,18 @@ type BoardResponse = Omit<Board, 'tickets'> & { tickets: (Omit<Ticket, 'checklis
 type Timer = { active: { id: string; ticketId: string } | null; elapsed: number; sync(): Promise<void> };
 
 const points = [10, 30, 60];
-function pointLabel(minutes: number) {
-    const n = points.indexOf(minutes) + 1;
-    return n ? n === 1 ? '1 point' : n + ' points' : formatMinutes(minutes);
+function pointLabel(n: number) {
+    return n === 1 ? '1 point' : n + ' points';
+}
+
+function leafPoints(minutes?: number | null) {
+    return !minutes || minutes <= 10 ? 1 : minutes <= 30 ? 2 : 3;
+}
+
+function ticketPoints(ticket: Draft, children: Ticket[] = []): number {
+    if (!ticket.checklist.length && !children.length) return leafPoints(ticket.estimatedMinutes);
+    return ticket.checklist.reduce((sum,c) => sum + (c.points || 1), 0)
+        + children.reduce((sum,t) => sum + ticketPoints(t), 0);
 }
 
 function BulkEditor({status, close, busy, save, error}: {
@@ -61,15 +70,15 @@ function BulkEditor({status, close, busy, save, error}: {
     </dialog>;
 }
 
-function CheckPoints({title, value, change}: {title: string; value?: number | null; change(n: number | undefined): void}) {
-    return <select className="pb-check-points" aria-label={'Points for ' + title} value={value || 0}
-        onChange={e => change(Number(e.target.value) || undefined)}>
-        <option value={0}>No pts</option>
+function CheckPoints({title, value, change}: {title: string; value?: number | null; change(n: number): void}) {
+    return <select className="pb-check-points" aria-label={'Points for ' + title} value={value || 1}
+        onChange={e => change(Number(e.target.value))}>
         {points.map((minutes,i) => <option key={minutes} value={i+1}>{i+1} {i ? 'pts' : 'pt'}</option>)}
     </select>;
 }
 
-function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
+function TicketEditor({ draft, running, close, save, busy, error, tickets, updateChild }: {
+    updateChild(t: Ticket): void;
     tickets: Ticket[];
     draft: Draft; running: boolean; close(): void; save(value: Draft): void; busy: boolean; error: string;
 }) {
@@ -77,9 +86,10 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
     const [status, setStatus] = useState(draft.status);
     const [checks, setChecks] = useState(draft.checklist);
     const [entry, setEntry] = useState('');
-    const [entryPoints, setEntryPoints] = useState<number>();
+    const [entryPoints, setEntryPoints] = useState(1);
     const children = draft.id ? tickets.filter(t => t.parentId === draft.id) : [];
-    const estimate = draft.estimatedMinutes || 0;
+    const [estimate, setEstimate] = useState(points[leafPoints(draft.estimatedMinutes) - 1]);
+    const hasParts = children.length > 0 || checks.length > 0 || !!entry.trim();
     useEffect(() => { dialog.current?.showModal(); }, []);
     function withEntry() {
         return entry.trim() ? [...checks, { title: entry.trim(), done: false, points: entryPoints }] : checks;
@@ -87,7 +97,7 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
     function add() {
         setChecks(withEntry());
         setEntry('');
-        setEntryPoints(undefined);
+        setEntryPoints(1);
     }
     return <dialog ref={dialog} aria-label="Ticket editor" onCancel={event => busy ? event.preventDefault() : close()}>
         <form onSubmit={event => {
@@ -98,7 +108,7 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
                 id: draft.id, version: draft.version, title: String(data.get('title')).trim(),
                 notes: String(data.get('notes')), priority: Number(data.get('priority')),
                 status, resume: data.has('resume'), checklist: withEntry(),
-                estimatedMinutes: Number(data.get('estimate')) || null
+                estimatedMinutes: estimate
             });
         }}>
             <fieldset disabled={busy}>
@@ -113,16 +123,22 @@ function TicketEditor({ draft, running, close, save, busy, error, tickets }: {
                     {priorities.map((p,i) => <option key={p} value={i}>{p}</option>)}
                 </select></label>
             </div>
-            <label>Points<select name="estimate" defaultValue={estimate}>
-                <option value={0}>No estimate</option>
-                {points.map(minutes => <option key={minutes} value={minutes}>{pointLabel(minutes)} ({formatMinutes(minutes)})</option>)}
-                {estimate > 0 && !points.includes(estimate) && <option value={estimate}>Existing estimate ({formatMinutes(estimate)})</option>}
-            </select></label>
+            {hasParts ? <div className="pb-row pb-grouped"><span>Subtask total</span>
+                <strong>{pointLabel(ticketPoints({...draft, checklist:withEntry()}, children))}</strong></div>
+                : <label>Points<select name="estimate" value={estimate} onChange={e => setEstimate(Number(e.target.value))}>
+                    {points.map((minutes,i) => <option key={minutes} value={minutes}>{pointLabel(i + 1)} ({formatMinutes(minutes)})</option>)}
+                </select></label>}
             {draft.id && draft.status === 'IN_PROGRESS' && status === 'IN_PROGRESS' && !running &&
                 <label><input type="checkbox" name="resume" /> Switch timer to this ticket</label>}
             <strong>Subtasks</strong>
+            {!!children.length && <small>Changes to linked tickets save immediately.</small>}
             {children.map(child => <div className="pb-row pb-grouped" key={child.id}>
-                <span>{child.title}</span><small>{labels[child.status]}</small>
+                <label><input type="checkbox" checked={child.status === 'DONE'}
+                    onChange={e => updateChild({...child,status:e.target.checked ? 'DONE' : 'TODO'})}/> {child.title}</label>
+                <small>{labels[child.status]}</small>
+                {child.checklist.length ? <small>{pointLabel(ticketPoints(child))}</small> :
+                    <CheckPoints title={child.title} value={ticketPoints(child)}
+                        change={n => updateChild({...child,estimatedMinutes:points[n-1]})}/>}
             </div>)}
             {checks.map((check,i) => <div key={i} className="pb-row pb-check">
                 <label><input type="checkbox" checked={check.done} onChange={() =>
@@ -199,13 +215,13 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     useEffect(() => {
         reload().catch(() => setError('Could not load boards. Please retry.'));
     }, [reload, active?.id]);
-    async function change(action?: () => Promise<unknown>) {
+    async function change(action?: () => Promise<unknown>, keepEditor = false) {
         if (busy) return;
         setBusy(true);
         setError('');
         try {
             await action?.();
-            edit(undefined);
+            if (!keepEditor) edit(undefined);
             setBulk(undefined);
             const [, refreshed] = await Promise.all([reload(), refreshTasks(), sync()]);
             if (refreshed === false) setError('Task lists could not be refreshed. Retry to sync them.');
@@ -248,9 +264,9 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                 {projects.map(p => <option key={p}>{p}</option>)}
             </select>}
             </div>
-            <div role="group" aria-label="Daily moves to Done across all boards">
+            <div role="group" aria-label="Daily completed points across all boards">
                 <HeatmapGrid currentDate={boardDate.format(new Date())} countFor={(date: string) => totals[date] || 0}
-                    label={(count: number) => count === 1 ? 'move to Done across all boards' : 'moves to Done across all boards'} />
+                    label={(count: number) => count === 1 ? 'point completed across all boards' : 'points completed across all boards'} />
             </div>
             <div className="pb-row">
             {boards && <button disabled={busy} onClick={() => manager.current?.showModal()}>Manage boards</button>}
@@ -286,7 +302,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                         <h3>{title}</h3>
                         {!folded && <>
                             <button title="Add item" aria-label={'Add item to ' + title} disabled={busy}
-                                onClick={() => edit({title:'', notes:'', priority:0, status, estimatedMinutes:null, checklist:[]})}><MdAdd/></button>
+                                onClick={() => edit({title:'', notes:'', priority:0, status, estimatedMinutes:10, checklist:[]})}><MdAdd/></button>
                             <button title="Bulk add" aria-label={'Bulk add to ' + title} disabled={busy}
                                 onClick={() => setBulk(status)}><MdPlaylistAdd/></button>
                         </>}
@@ -335,7 +351,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                 <span className="pb-title">{t.title}</span>
                                 <span className="pb-row">
                                     <small>{active?.ticketId === t.id && <span title="Timer running" aria-label="Timer running">&#9679; </span>}{formatTimeTaken(t.timeTaken + (active?.ticketId === t.id ? elapsed : 0))}</small>
-                                    {!!t.estimatedMinutes && <small>{pointLabel(t.estimatedMinutes)}</small>}
+                                    <small>{pointLabel(ticketPoints(t,children))}</small>
                                 </span>
                             </button>
                             {total > 0 && <button className="pb-expand" aria-expanded={open}
@@ -354,10 +370,17 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                                         <MdOpenInNew/> Pop out</button>
                                 </div>)}
                                 {children.map(child => <div className="pb-part" key={child.id}>
-                                    <button className="pb-child" {...dragProps(child)} onClick={() => edit(child)}>
+                                    <div className="pb-linked">
+                                    <input type="checkbox" aria-label={'Complete ' + child.title} checked={child.status === 'DONE'}
+                                        onChange={e => move(child, e.target.checked ? 'DONE' : 'TODO')}/>
+                                    <button className="pb-child" aria-label={child.title} {...dragProps(child)} onClick={() => edit(child)}>
                                         {active?.ticketId === child.id && <span aria-label="Timer running">&#9679; </span>}
-                                        {child.title}{!!child.estimatedMinutes && <small> · {pointLabel(child.estimatedMinutes)}</small>}
+                                        {child.title}
                                     </button>
+                                    {child.checklist.length ? <small>{pointLabel(ticketPoints(child))}</small> :
+                                        <CheckPoints title={child.title} value={ticketPoints(child)}
+                                            change={n => save({...child,estimatedMinutes:points[n-1]})}/>}
+                                    </div>
                                     <select aria-label={'Status for ' + child.title} value={child.status}
                                         onChange={e => move(child,e.target.value as Status)}>
                                         {stages.map(s => <option key={s} value={s}>{labels[s]}</option>)}
@@ -420,6 +443,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
             </div>)}
             {!!boards?.length && <small>Disabling a board pauses work and keeps its tickets.</small>}
         </dialog>
-        {draft && <TicketEditor tickets={board?.tickets || []} draft={draft} running={active?.ticketId === draft.id} close={() => edit(undefined)} save={save} busy={busy} error={error}/>}
+        {draft && board && <TicketEditor updateChild={child => change(() => saveTicket(board.id, child), true)}
+            tickets={board.tickets} draft={draft} running={active?.ticketId === draft.id} close={() => edit(undefined)} save={save} busy={busy} error={error}/>}
     </section>;
 }

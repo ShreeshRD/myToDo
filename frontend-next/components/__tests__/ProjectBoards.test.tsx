@@ -26,7 +26,7 @@ test('shows the last three moves in order and combines daily totals across board
     render(view);
     const cards = await screen.findAllByRole('button', {name: /^Card /});
     expect(cards.map(c => c.querySelector(".pb-title")?.textContent)).toEqual(['Card 1', 'Card 2', 'Card 0']);
-    expect(screen.getByTitle(today + ': 6 moves to Done across all boards').className).toContain('intensity-5');
+    expect(screen.getByTitle(today + ': 6 points completed across all boards').className).toContain('intensity-5');
 });
 
 beforeAll(() => {
@@ -89,13 +89,28 @@ test('drop on a card groups without moving to its column, and a lane drop detach
     (getBoards as jest.Mock).mockReset();
 });
 
+test('parent totals include checklist and linked points without adding the parent estimate', async () => {
+    const parent = {id:'p',version:1,title:'Parent',status:'TODO',timeTaken:0,ticketNumber:1,estimatedMinutes:60,
+        checklist:JSON.stringify([{title:'Docs',points:2,done:true}])};
+    (getBoards as jest.Mock).mockResolvedValue([{...board,tickets:[parent,
+        {...parent,id:'c',parentId:'p',ticketNumber:2,title:'Code',checklist:'[]'}]}]);
+    render(view);
+    fireEvent.click(await screen.findByText('5 points'));
+    expect(screen.getByText('Subtask total')).toBeTruthy();
+    expect(screen.queryByLabelText('Points')).toBeNull();
+    expect(screen.getByRole('checkbox',{name:'Code'})).toBeTruthy();
+});
+
 test('grouped tickets appear under their parent and can change status independently', async () => {
     const parent = {id:'p',version:1,title:'Parent',status:'TODO',timeTaken:0,ticketNumber:1,checklist:'[]'};
     (getBoards as jest.Mock).mockResolvedValue([{...board,tickets:[parent,
         {...parent,id:'c',parentId:'p',ticketNumber:2,title:'Child',status:'PAUSED'}]}]);
     render(view);
     fireEvent.click(await screen.findByLabelText('Expand subtasks for Parent'));
-    fireEvent.change(screen.getByLabelText('Status for Child'), {target:{value:'DONE'}});
+    expect(screen.getByText('1 point')).toBeTruthy();
+    expect((screen.getByLabelText('Points for Child') as HTMLSelectElement).value).toBe('1');
+    expect(screen.getByLabelText('Status for Child')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Complete Child'));
     await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b',expect.objectContaining({id:'c',parentId:'p',status:'DONE'})));
     await waitFor(() => expect(screen.getByLabelText('Parent').hasAttribute('disabled')).toBe(false));
 });
@@ -111,6 +126,8 @@ test('enable a project and create a ticket with estimate and checklist', async (
     fireEvent.click(await screen.findByRole('button', {name: 'Add item to Todo'}));
     expect(screen.queryByLabelText('Status')).toBeNull();
     expect(screen.queryByLabelText('Parent ticket')).toBeNull();
+    expect((screen.getByLabelText('Points') as HTMLSelectElement).value).toBe('10');
+    expect((screen.getByLabelText('Points for new subtask') as HTMLSelectElement).value).toBe('1');
     for (const [label,value] of [['Title','Deploy'],['Points','30'],['New subtask','Review'],['Points for new subtask','3']]) {
         fireEvent.change(screen.getByLabelText(label), { target: {value} });
     }

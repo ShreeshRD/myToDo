@@ -30,7 +30,11 @@ public class BoardController {
     }
 
     public record Settings(String project, boolean enabled, String archiveId) {}
-    public record Check(String title, boolean done, Integer points) {}
+    public record Check(String title, boolean done, Integer points) {
+        public Check {
+            if (points == null) points = 1;
+        }
+    }
     public record Edit(String id, Long version, String title, String notes, int priority,
                        Integer estimatedMinutes, BoardTicket.Status status, List<Check> checklist, boolean resume, String parentId) {}
     public record Board(String id, String project, String archivedName, boolean enabled, List<BoardTicket> tickets,
@@ -116,11 +120,13 @@ public class BoardController {
                 ticket.setTicketNumber(existing.size() + batch.size() + 1);
                 ticket.setLaneOrder(order++);
                 ticket.setTitle(title.strip());
+                ticket.setEstimatedMinutes(10);
                 ticket.setNotes("");
                 ticket.setChecklist("[]");
                 batch.add(ticket);
             }
-            timer.transition(board, batch.getFirst(), input.status(), false, batch.subList(1, batch.size()));
+            timer.transition(board, batch.getFirst(), input.status(), false, batch.subList(1, batch.size()),
+                    input.status() == BoardTicket.Status.DONE ? 1 : 0);
         }
     }
 
@@ -150,7 +156,7 @@ public class BoardController {
             child.setTitle(check.title());
             child.setNotes("");
             child.setChecklist("[]");
-            if (check.points() != null) child.setEstimatedMinutes(switch (check.points()) {
+            child.setEstimatedMinutes(switch (check.points()) {
                 case 1 -> 10;
                 case 2 -> 30;
                 case 3 -> 60;
@@ -161,7 +167,7 @@ public class BoardController {
             return timer.retire(() -> {
                 parent.setChecklist(remaining);
                 tickets.save(parent);
-                return timer.transition(board, child, next, false, List.of());
+                return timer.transition(board, child, next, false, List.of(), 0);
             });
         }
     }
@@ -204,6 +210,7 @@ public class BoardController {
                 || existing.stream().noneMatch(t -> edit.parentId().equals(t.getId()) && t.getParentId() == null)
                 || existing.stream().anyMatch(t -> ticket.getId().equals(t.getParentId()))))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid parent ticket");
+        long earned = earnedPoints(ticket, edit, existing);
         boolean detached = ticket.getParentId() != null && edit.parentId() == null;
         ticket.setParentId(edit.parentId());
         if (ticket.getStatus() != edit.status() || detached) {
@@ -213,8 +220,49 @@ public class BoardController {
         ticket.setTitle(edit.title().trim());
         ticket.setNotes(edit.notes());
         ticket.setPriority(edit.priority());
-        ticket.setEstimatedMinutes(edit.estimatedMinutes());
+        ticket.setEstimatedMinutes(edit.estimatedMinutes() == null ? 10 : edit.estimatedMinutes());
         ticket.setChecklist(json.writeValueAsString(edit.checklist() == null ? List.of() : edit.checklist()));
-        return timer.transition(board, ticket, edit.status(), edit.resume(), List.of());
+        return timer.transition(board, ticket, edit.status(), edit.resume(), List.of(), earned);
+    }
+
+    private static int leafPoints(Integer minutes) {
+        return minutes == null || minutes <= 10 ? 1 : minutes <= 30 ? 2 : 3;
+    }
+
+    private List<Check> checks(BoardTicket ticket) throws com.fasterxml.jackson.core.JsonProcessingException {
+        return ticket.getChecklist() == null ? List.of() : List.of(json.readValue(ticket.getChecklist(), Check[].class));
+    }
+
+    // Snapshot credit at completion. A parent covers only work not already
+    // credited by a checkbox or a linked ticket's own Done transition.
+    private long earnedPoints(BoardTicket ticket, Edit edit, List<BoardTicket> existing)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        if (ticket.getStatus() == BoardTicket.Status.DONE ||
+                existing.stream().anyMatch(t -> t.getId().equals(edit.parentId())
+                        && t.getStatus() == BoardTicket.Status.DONE)) return 0;
+        boolean finishing = edit.status() == BoardTicket.Status.DONE;
+        var previous = new HashMap<String, Integer>();
+        for (var check : checks(ticket)) {
+            if (check.done()) previous.merge(check.title(), 1, Integer::sum);
+        }
+        List<Check> current = edit.checklist() == null ? List.of() : edit.checklist();
+        long earned = 0;
+        for (var check : current) {
+            if (!check.done()) continue;
+            if (previous.getOrDefault(check.title(), 0) > 0) previous.merge(check.title(), -1, Integer::sum);
+            else earned += check.points();
+        }
+        if (!finishing) return earned;
+        boolean hasParts = !current.isEmpty();
+        for (var check : current) if (!check.done()) earned += check.points();
+        for (var child : existing) {
+            if (!ticket.getId().equals(child.getParentId())) continue;
+            hasParts = true;
+            if (child.getStatus() == BoardTicket.Status.DONE) continue;
+            var parts = checks(child);
+            if (parts.isEmpty()) earned += leafPoints(child.getEstimatedMinutes());
+            else for (var part : parts) if (!part.done()) earned += part.points();
+        }
+        return hasParts ? earned : leafPoints(edit.estimatedMinutes());
     }
 }

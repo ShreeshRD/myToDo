@@ -15,10 +15,12 @@ class BoardCompletion {
     private String boardId;
     private String ticketId;
     private String completedDay;
+    private Long points;
 
     protected BoardCompletion() {}
 
-    BoardCompletion(BoardTicket ticket, String day) {
+    BoardCompletion(BoardTicket ticket, String day, long points) {
+        this.points = points;
         id = UUID.randomUUID().toString();
         boardId = ticket.getBoardId();
         ticketId = ticket.getId();
@@ -35,7 +37,7 @@ interface CompletionRepository extends Repository<BoardCompletion, String> {
     }
 
     @Query("""
-            select c.boardId as boardId, c.completedDay as completedDay, count(c) as total
+            select c.boardId as boardId, c.completedDay as completedDay, sum(coalesce(c.points, 1L)) as total
             from BoardCompletion c group by c.boardId, c.completedDay
             """)
     List<DailyCount> dailyCounts();

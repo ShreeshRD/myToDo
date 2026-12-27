@@ -100,6 +100,25 @@ class BoardIntegrationTest {
         assertThat(restored.getParentId()).isNull();
     }
 
+    @Test void creditCompletedPointsOnlyOnceAcrossParentsAndPopOut() throws Exception {
+        now(-60000);
+        var board = api.configure(new BoardController.Settings("Points", true, null));
+        var items = List.of(new BoardController.Check("Design", true, 3),
+                new BoardController.Check("Ship", false, 2));
+        var parent = api.save(board.getId(), new BoardController.Edit(null, null, "Project", "", 0, null,
+                TODO, items, false, null));
+        assertThat(parent.getEstimatedMinutes()).isEqualTo(10);
+        var child = api.save(board.getId(), new BoardController.Edit(null, null, "Review", "", 0, 30,
+                DONE, List.of(), false, parent.getId()));
+        assertThat(child.getParentId()).isEqualTo(parent.getId());
+        now(1000);
+        parent = api.save(board.getId(), new BoardController.Edit(parent.getId(), parent.getVersion(),
+                "Project", "", 0, 60, DONE, items, false, null));
+        api.popOut(board.getId(), parent.getId(), new BoardController.PopOut(parent.getVersion(), 0));
+        var totals = api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow().doneCounts();
+        assertThat(totals).containsEntry(DAY.toString(), 5L).containsEntry(DAY.plusDays(1).toString(), 2L);
+    }
+
     @Test void globalTimerAndDailyHistory() throws Exception {
         now(-240000);
         projects.initialize(List.of("Web", "Other"));
