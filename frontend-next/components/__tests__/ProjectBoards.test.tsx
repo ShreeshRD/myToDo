@@ -1,10 +1,10 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ProjectBoards from '../ProjectBoards';
-import { configureBoard, getBoards, saveTicket } from '../../service';
+import { addBoardTickets, configureBoard, getBoards, saveTicket } from '../../service';
 
 const mockSync = jest.fn();
-jest.mock('../../service', () => ({ getBoards: jest.fn(), configureBoard: jest.fn(), saveTicket: jest.fn() }));
+jest.mock('../../service', () => ({ addBoardTickets: jest.fn(), getBoards: jest.fn(), configureBoard: jest.fn(), saveTicket: jest.fn() }));
 jest.mock('../../contexts/StopwatchContext', () => ({
     useStopwatch: () => ({ active: { id: 'session', ticketId: 't' }, elapsed: 60000, sync: mockSync })
 }));
@@ -13,9 +13,39 @@ const board = { id: 'b', project: 'Work', enabled: true, tickets: [] };
 const refreshTasks = jest.fn().mockResolvedValue(true);
 const view = <ProjectBoards refreshTasks={refreshTasks}/>;
 
+test('shows the last three moves in order and combines daily totals across boards', async () => {
+    const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Asia/Kolkata'}).format(new Date());
+    const tickets = [200, 400, 300, 100, null].map((lastDoneAt, i) => ({
+        id: String(i), title: 'Card ' + i, ticketNumber: i + 1, status: 'DONE', checklist: '[]',
+        timeTaken: 0, lastDoneAt
+    }));
+    (getBoards as jest.Mock).mockResolvedValue([
+        {...board, tickets, doneCounts: {[today]: 4}},
+        {...board, id: 'other', project: 'Other', enabled: false, doneCounts: {[today]: 2}}
+    ]);
+    render(view);
+    const cards = await screen.findAllByRole('button', {name: /^Card /});
+    expect(cards.map(c => c.querySelector(".pb-title")?.textContent)).toEqual(['Card 1', 'Card 2', 'Card 0']);
+    expect(screen.getByTitle(today + ': 6 moves to Done across all boards').className).toContain('intensity-5');
+});
+
 beforeAll(() => {
     HTMLDialogElement.prototype.showModal = function () { this.open = true; };
     HTMLDialogElement.prototype.close = function () { this.open = false; };
+});
+
+test('collapse a panel and bulk insert nonempty lines at its top', async () => {
+    (getBoards as jest.Mock).mockResolvedValue([board]);
+    render(view);
+    fireEvent.click(await screen.findByLabelText('Collapse Backlog'));
+    expect(screen.queryByLabelText('Bulk add to Backlog')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Expand Backlog'));
+    fireEvent.click(screen.getByLabelText('Bulk add to Backlog'));
+    fireEvent.change(screen.getByLabelText('One item per line'), {target:{value:' Alpha \n\nBeta\n'}});
+    fireEvent.change(screen.getByLabelText('Location'), {target:{value:'TOP'}});
+    fireEvent.click(screen.getByText('Add 2 items'));
+    await waitFor(() => expect(addBoardTickets).toHaveBeenCalledWith('b','BACKLOG','TOP',['Alpha','Beta']));
+    await waitFor(() => expect(screen.queryByLabelText('One item per line')).toBeNull());
 });
 
 test('enable a project and create a ticket with estimate and checklist', async () => {
@@ -26,13 +56,14 @@ test('enable a project and create a ticket with estimate and checklist', async (
     fireEvent.change(await screen.findByLabelText('Software project name'), { target: {value: 'Work'} });
     fireEvent.click(screen.getByText('Create board'));
     expect(configureBoard).toHaveBeenCalledWith('Work', true);
-    fireEvent.click(await screen.findByText('+ New ticket'));
-    for (const [label,value] of [['Title','Deploy'],['Estimated hours','2'],['Minutes','15'],['New subtask','Review']]) {
+    fireEvent.click(await screen.findByRole('button', {name: 'Add item to Todo'}));
+    expect(screen.queryByLabelText('Status')).toBeNull();
+    for (const [label,value] of [['Title','Deploy'],['Points','30'],['New subtask','Review']]) {
         fireEvent.change(screen.getByLabelText(label), { target: {value} });
     }
     fireEvent.click(screen.getByText('Save ticket'));
     await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b', expect.objectContaining({
-        title: 'Deploy', estimatedMinutes: 135, status: 'TODO', checklist: [{title: 'Review', done: false}]
+        title: 'Deploy', estimatedMinutes: 30, status: 'TODO', checklist: [{title: 'Review', done: false}]
     })));
     await waitFor(() => expect(screen.queryByText('Save ticket')).toBeNull());
 });
@@ -73,7 +104,7 @@ test('multiple in-progress cards share one timer without card controls', async (
     expect(screen.queryByLabelText('Status for Build')).toBeNull();
     expect(screen.queryByText('Pause')).toBeNull();
     expect(screen.getAllByLabelText('Timer running')).toHaveLength(1);
-    fireEvent.click(screen.getByText('Review code'));
+    fireEvent.click(screen.getByText('Review code').closest('button')!);
     fireEvent.click(screen.getByLabelText('Switch timer to this ticket'));
     fireEvent.click(screen.getByText('Save ticket'));
     await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b', expect.objectContaining({
@@ -91,7 +122,7 @@ test('disabled boards stay out of the project picker and can be restored', async
     expect(screen.getByText('No active boards')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', {name: 'Manage boards'}));
     fireEvent.click(screen.getByLabelText('Restore Work'));
-    await screen.findByText('+ New ticket');
+    await screen.findByRole('button', {name: 'Add item to Todo'});
     expect(picker.value).toBe('Work');
     expect(screen.queryByText('No active boards')).toBeNull();
 });

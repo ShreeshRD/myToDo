@@ -136,7 +136,8 @@ public class WorkTimer {
         });
     }
 
-    public synchronized BoardTicket transition(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next, boolean resume) {
+    public synchronized BoardTicket transition(ProjectBoard board, BoardTicket ticket, BoardTicket.Status next, boolean resume,
+                                               List<BoardTicket> additional) {
         var active = current();
         long now = clock.millis();
         boolean running = active != null && ticket.getId().equals(active.getTicketId());
@@ -169,8 +170,21 @@ public class WorkTimer {
                     ticket.setVersion(stopped.getVersion());
                 }
             }
+            if (next == DONE && ticket.getStatus() != DONE) {
+                ticket.setLastDoneAt(now);
+                em.persist(new BoardCompletion(ticket, day.toString()));
+            }
             ticket.setStatus(next);
             BoardTicket saved = tickets.save(ticket);
+            // Bulk creation shares a single commit, timestamp and timer start.
+            for (var extra : additional) {
+                extra.setStatus(next);
+                if (next == DONE) {
+                    extra.setLastDoneAt(now);
+                    em.persist(new BoardCompletion(extra, day.toString()));
+                }
+                em.persist(extra);
+            }
             if (next == IN_PROGRESS) {
                 begin(null, saved.getId(), daily.getId(), now);
                 describe(tasks.findById(daily.getId()).orElseThrow());

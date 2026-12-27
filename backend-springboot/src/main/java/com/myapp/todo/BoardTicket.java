@@ -18,6 +18,14 @@ public class BoardTicket {
     private int priority;
     private Integer estimatedMinutes;
     private long timeTaken;
+    private Long lastDoneAt;
+    private Long laneOrder;
+
+    long position() {
+        if (laneOrder != null) return laneOrder;
+        if (status == Status.DONE) return -(lastDoneAt == null ? (long) ticketNumber : lastDoneAt);
+        return ticketNumber;
+    }
     @Enumerated(EnumType.STRING) private Status status;
     @Version private Long version;
 }

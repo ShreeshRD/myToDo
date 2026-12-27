@@ -86,6 +86,9 @@ export const pauseWorkTimer = id => globalMutationQueue.enqueue(() =>
  */
 export const configureBoard = (project, enabled, archiveId) => globalMutationQueue.enqueue(() =>
 	axios.put(`${API_URL}/boards`, {project, enabled, archiveId}));
+export const addBoardTickets = (board, status, location, titles) => globalMutationQueue.enqueue(() =>
+    axios.post(`${API_URL}/boards/${board}/tickets/bulk`, {status, location, titles}));
+
 export const saveTicket = (board, ticket) => globalMutationQueue.enqueue(() =>
 	axios.put(`${API_URL}/boards/${board}/tickets`, ticket));
 

@@ -6,6 +6,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
 
@@ -14,13 +16,15 @@ import java.util.stream.StreamSupport;
 public class BoardController {
     private final BoardRepository boards;
     private final TicketRepository tickets;
+    private final CompletionRepository completions;
     private final WorkTimer timer;
     private final ObjectMapper json;
 
     public BoardController(BoardRepository boards, TicketRepository tickets, WorkTimer timer,
-                           ObjectMapper json) {
+                           CompletionRepository completions, ObjectMapper json) {
         this.boards = boards;
         this.tickets = tickets;
+        this.completions = completions;
         this.timer = timer;
         this.json = json;
     }
@@ -29,7 +33,8 @@ public class BoardController {
     public record Check(String title, boolean done) {}
     public record Edit(String id, Long version, String title, String notes, int priority,
                        Integer estimatedMinutes, BoardTicket.Status status, List<Check> checklist, boolean resume) {}
-    public record Board(String id, String project, String archivedName, boolean enabled, List<BoardTicket> tickets) {}
+    public record Board(String id, String project, String archivedName, boolean enabled, List<BoardTicket> tickets,
+                        Map<String, Long> doneCounts) {}
 
     @GetMapping("/timer")
     public WorkTimer.Active active() { return timer.active(); }
@@ -40,9 +45,15 @@ public class BoardController {
     @GetMapping
     public List<Board> list() {
         timer.expire();
+        Map<String, Map<String, Long>> counts = new HashMap<>();
+        for (var row : completions.dailyCounts()) {
+            counts.computeIfAbsent(row.getBoardId(), key -> new HashMap<>())
+                    .put(row.getCompletedDay(), row.getTotal());
+        }
         return StreamSupport.stream(boards.findAll().spliterator(), false)
                 .map(b -> new Board(b.getId(), b.getProject(), b.getArchivedName(), b.isEnabled(),
-                        b.isEnabled() ? tickets.findByBoardIdOrderByTicketNumber(b.getId()) : List.of()))
+                        b.isEnabled() ? tickets.findByBoardIdOrderByTicketNumber(b.getId()) : List.of(),
+                        counts.getOrDefault(b.getId(), Map.of())))
                 .toList();
     }
 
@@ -78,6 +89,41 @@ public class BoardController {
         return boards.save(board);
     }
 
+    public enum Location { TOP, BOTTOM }
+    public record Bulk(BoardTicket.Status status, Location location, List<String> titles) {}
+
+    private long firstPosition(List<BoardTicket> existing, BoardTicket.Status status, Location location, int count) {
+        var orders = existing.stream().filter(t -> t.getStatus() == status).mapToLong(BoardTicket::position);
+        return location == Location.TOP ? orders.min().orElse(0) - count : orders.max().orElse(0) + 1;
+    }
+
+    @PostMapping("/{boardId}/tickets/bulk")
+    public void bulk(@PathVariable String boardId, @RequestBody Bulk input) {
+        if (input.status() == null || input.location() == null || input.titles() == null || input.titles().isEmpty()
+                || input.titles().stream().anyMatch(t -> t == null || t.isBlank() || t.length() > 200))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid ticket list");
+        synchronized (timer) {
+            timer.expire();
+            var board = boards.findById(boardId).filter(ProjectBoard::isEnabled)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            var existing = tickets.findByBoardIdOrderByTicketNumber(boardId);
+            long order = firstPosition(existing, input.status(), input.location(), input.titles().size());
+            var batch = new java.util.ArrayList<BoardTicket>();
+            for (String title : input.titles()) {
+                var ticket = new BoardTicket();
+                ticket.setId(UUID.randomUUID().toString());
+                ticket.setBoardId(boardId);
+                ticket.setTicketNumber(existing.size() + batch.size() + 1);
+                ticket.setLaneOrder(order++);
+                ticket.setTitle(title.strip());
+                ticket.setNotes("");
+                ticket.setChecklist("[]");
+                batch.add(ticket);
+            }
+            timer.transition(board, batch.getFirst(), input.status(), false, batch.subList(1, batch.size()));
+        }
+    }
+
     @PutMapping("/{boardId}/tickets")
     public BoardTicket save(@PathVariable String boardId, @RequestBody Edit edit)
             throws com.fasterxml.jackson.core.JsonProcessingException {
@@ -98,22 +144,27 @@ public class BoardController {
                         c -> c == null || c.title() == null || c.title().isBlank())))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid ticket");
         BoardTicket ticket;
+        var existing = tickets.findByBoardIdOrderByTicketNumber(boardId);
         if (edit.id() == null) {
             ticket = new BoardTicket();
             ticket.setId(UUID.randomUUID().toString());
             ticket.setBoardId(boardId);
-            ticket.setTicketNumber(tickets.findByBoardIdOrderByTicketNumber(boardId).size() + 1);
+            ticket.setTicketNumber(existing.size() + 1);
         } else {
             ticket = tickets.findById(edit.id()).filter(t -> boardId.equals(t.getBoardId()))
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
             if (!ticket.getVersion().equals(edit.version()))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Ticket changed");
         }
+        if (ticket.getStatus() != edit.status()) {
+            var location = edit.status() == BoardTicket.Status.DONE ? Location.TOP : Location.BOTTOM;
+            ticket.setLaneOrder(firstPosition(existing, edit.status(), location, 1));
+        }
         ticket.setTitle(edit.title().trim());
         ticket.setNotes(edit.notes());
         ticket.setPriority(edit.priority());
         ticket.setEstimatedMinutes(edit.estimatedMinutes());
         ticket.setChecklist(json.writeValueAsString(edit.checklist() == null ? List.of() : edit.checklist()));
-        return timer.transition(board, ticket, edit.status(), edit.resume());
+        return timer.transition(board, ticket, edit.status(), edit.resume(), List.of());
     }
 }

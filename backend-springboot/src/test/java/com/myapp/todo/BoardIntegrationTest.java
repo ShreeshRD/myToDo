@@ -40,6 +40,44 @@ class BoardIntegrationTest {
                 List.of(new BoardController.Check("Test", false)), false));
     }
 
+    @Test void countsOnlyTransitionsAndRetainsHistoryOnDisabledBoards() throws Exception {
+        var board = api.configure(new BoardController.Settings("History", true, null));
+        now(-120000);
+        var ticket = status(board, null, TODO);
+        ticket = status(board, ticket, DONE);
+        now(-60000);
+        ticket = status(board, ticket, DONE);
+        assertThat(ticket.getLastDoneAt()).isEqualTo(midnight - 120000);
+        ticket = status(board, ticket, TODO);
+        ticket = status(board, ticket, DONE);
+        now(1000);
+        ticket = status(board, ticket, TODO);
+        ticket = status(board, ticket, DONE);
+        assertThat(ticket.getLastDoneAt()).isEqualTo(midnight + 1000);
+        api.configure(new BoardController.Settings("History", false, null));
+        var counts = api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow().doneCounts();
+        assertThat(counts).containsEntry(DAY.toString(), 2L).containsEntry(DAY.plusDays(1).toString(), 1L);
+    }
+
+    @Test void bulkInsertionKeepsOrderAndStartsOnlyOneSession() throws Exception {
+        now(-300000);
+        var board = api.configure(new BoardController.Settings("Batch", true, null));
+        status(board, null, TODO);
+        api.bulk(board.getId(), new BoardController.Bulk(TODO, BoardController.Location.TOP, List.of("A", "B")));
+        api.bulk(board.getId(), new BoardController.Bulk(TODO, BoardController.Location.BOTTOM, List.of("C", "D")));
+        assertThatThrownBy(() -> api.bulk(board.getId(), new BoardController.Bulk(TODO,
+                BoardController.Location.TOP, List.of("Valid", " ")))).isInstanceOf(RuntimeException.class);
+        assertThat(tickets.findByBoardIdOrderByTicketNumber(board.getId()).stream()
+                .sorted(java.util.Comparator.comparingLong(BoardTicket::position)).map(BoardTicket::getTitle))
+                .containsExactly("A", "B", "Build login", "C", "D");
+        api.bulk(board.getId(), new BoardController.Bulk(IN_PROGRESS, BoardController.Location.TOP, List.of("E", "F")));
+        assertThat(timer.active().name()).endsWith(" E");
+        timer.pause(timer.active().id());
+        api.bulk(board.getId(), new BoardController.Bulk(DONE, BoardController.Location.BOTTOM, List.of("G", "H")));
+        assertThat(api.list().stream().filter(b -> b.id().equals(board.getId())).findFirst().orElseThrow()
+                .doneCounts()).containsEntry(DAY.toString(), 2L);
+    }
+
     @Test void globalTimerAndDailyHistory() throws Exception {
         now(-240000);
         projects.initialize(List.of("Web", "Other"));
