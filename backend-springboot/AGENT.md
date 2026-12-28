@@ -10,6 +10,8 @@ All files under `backend-springboot/`.
 
 ## Local Contracts
 
+- New bulk and popped-out board tickets default to Low (1). Preserve explicit priorities, including No priority (0).
+
 - `TodoItem.estimatedMinutes` stores an optional positive integer, independent of tracked milliseconds. Update or patch `estimatedMinutes` with a whole number of minutes. Blank text, `"null"` and nonpositive integers clear it. Recurring tasks and deferred copies inherit the explicit estimate.
 
 - Java 21 required
