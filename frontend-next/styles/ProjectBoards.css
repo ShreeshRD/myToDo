@@ -174,7 +174,8 @@
 }
 .pb-card:active { cursor: grabbing; }
 .pb-card small { opacity: .78; font-size: 12px; }
-.pb-card .pb-title { display: block; padding-right: 22px; font-size: 14px; font-weight: 600; line-height: 1.42; }
+.pb-card .pb-title { display: block; padding-right: 22px; font-size: 14px; font-weight: 600; line-height: 1.42; padding-top: 4px; }
+.pb-card .pb-title:first-child { padding-top: 0; }
 .pb-card .pb-row { margin-top: 7px; justify-content: space-between; }
 .pb-ticket .pb-expand {
     display: flex;

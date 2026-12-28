@@ -154,7 +154,7 @@ function ToDoDay({ tasks, done = [], overdueCount = 0, date, id, rows, saving, p
     </>);
 
     return (
-        <div className="tasks" data-upcoming-date={past || date === 'Overdue' ? undefined : date}>
+        <div className="tasks">
             <div className="todo_items_title"><b suppressHydrationWarning>{title}</b></div>
             {/* Overdue is not a dated day — it stays out of the 3h budget. */}
             {id !== 100 && <DayCapacityBar tasks={[...tasks, ...done]} />}
@@ -162,7 +162,6 @@ function ToDoDay({ tasks, done = [], overdueCount = 0, date, id, rows, saving, p
                 {(provided) => (
                     <div
                         className={fluid ? 'task_items pointer-drag' : 'task_items'}
-                        data-drop-first={preview?.date === date && preview.zone === 'first' && !preview.slide || undefined}
                         {...provided.droppableProps}
                         ref={provided.innerRef}
                     >

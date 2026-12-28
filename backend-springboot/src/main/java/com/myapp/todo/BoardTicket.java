@@ -19,7 +19,7 @@ public class BoardTicket {
     private String title;
     @Column(columnDefinition = "TEXT") private String notes;
     @Column(columnDefinition = "TEXT") private String checklist;
-    private int priority = 1; // Low for bulk additions and popped-out subtasks
+    private int priority;
     private Integer estimatedMinutes;
     private long timeTaken;
     private Long lastDoneAt;

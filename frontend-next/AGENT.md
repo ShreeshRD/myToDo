@@ -38,7 +38,6 @@ All files under `frontend-next/`.
 - New utilities: add to `lib/`
 - Styling: prefer CSS modules (`.module.css`) or existing CSS/SCSS files
 - Cross-day drag-and-drop and same-day reorder logic live in component + `lib/dateHelpers.js`
-- In Upcoming, dropping on a current or future date header, capacity bar or gap above the first row inserts at index zero without joining a group. Pointer targeting lives in `Upcoming.js` and `lib/upcomingGroups.js`.
 
 ## Ports
 
@@ -61,7 +60,5 @@ All files under `frontend-next/`.
 None
 
 Boards use their own software project list from the boards API, independent of sidebar projects.
-Collapsed lanes persist per board ID in browser local storage. Keep toggles usable when storage is unavailable.
-New board tickets default to Low. Show priority alongside time and points below the card title.
 Manage boards handles creation, disabling and restoration. Cards use the lane for status, with changes via drag and drop or the ticket editor.
 Multiple tickets can stay In progress. Show the running timer indicator without Start or Pause buttons. Switch timers via the ticket editor.

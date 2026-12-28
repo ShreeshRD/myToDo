@@ -39,20 +39,6 @@ beforeAll(() => {
     HTMLDialogElement.prototype.close = function () { this.open = false; };
 });
 
-test('collapsed panels survive remount independently for each board', async () => {
-    (getBoards as jest.Mock).mockResolvedValue([board, {...board, id:'other', project:'Other'}]);
-    const first = render(view);
-    fireEvent.click(await screen.findByLabelText('Collapse Backlog'));
-    first.unmount();
-    render(view);
-    expect(await screen.findByLabelText('Expand Backlog')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Software project'), {target:{value:'Other'}});
-    expect(screen.getByLabelText('Collapse Backlog')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Software project'), {target:{value:'Work'}});
-    fireEvent.click(screen.getByLabelText('Expand Backlog'));
-    expect(localStorage.getItem('board-collapsed:b')).toBe('[]');
-});
-
 test('collapse a panel and bulk insert nonempty lines at its top', async () => {
     (getBoards as jest.Mock).mockResolvedValue([board]);
     render(view);
@@ -69,13 +55,11 @@ test('collapse a panel and bulk insert nonempty lines at its top', async () => {
 
 test('expanded cards show points and can pop out a saved subtask', async () => {
     (getBoards as jest.Mock).mockResolvedValue([{...board, tickets:[{
-        id:'p', version:2, title:'Parent', status:'TODO', timeTaken:0, ticketNumber:1, priority:1,
+        id:'p', version:2, title:'Parent', status:'TODO', timeTaken:0, ticketNumber:1,
         checklist:JSON.stringify([{title:'Write docs',done:false,points:2}])
     }]}]);
     render(view);
     fireEvent.click(await screen.findByLabelText('Expand subtasks for Parent'));
-    expect(screen.getByLabelText('Parent').firstElementChild?.textContent).toBe('Parent');
-    expect(screen.getByText('Low').closest('.pb-row')?.textContent).toContain('2 points');
     expect((screen.getByLabelText('Points for Write docs') as HTMLSelectElement).value).toBe('2');
     const pop = screen.getByLabelText('Pop out Write docs');
     expect(pop.textContent).toBe('');
@@ -173,7 +157,7 @@ test('enable a project and create a ticket with estimate and checklist', async (
     }
     fireEvent.click(screen.getByText('Save ticket'));
     await waitFor(() => expect(saveTicket).toHaveBeenCalledWith('b', expect.objectContaining({
-        title: 'Deploy', priority: 1, estimatedMinutes: 30, status: 'TODO', checklist: [{title: 'Review', done: false, points: 3}]
+        title: 'Deploy', estimatedMinutes: 30, status: 'TODO', checklist: [{title: 'Review', done: false, points: 3}]
     })));
     await waitFor(() => expect(screen.queryByText('Save ticket')).toBeNull());
 });

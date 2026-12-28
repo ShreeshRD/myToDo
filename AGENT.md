@@ -76,12 +76,6 @@ Default section order:
 
 ## User Preferences
 
-### Board access
-
-- Access only board data. Never read or modify other To Do data. Read work assignments and move tickets only on the production board at `http://127.0.0.1:5555/todo/boards`.
-- Build and test changes only in development. Use synthetic fixtures for tests. Do not deploy ticket changes to production.
-- Work on one ticket at a time. Move it to In Progress before implementation and Paused after verification for user review. Leave Done to the user.
-
 ### Ports
 
 | Service | Dev | Prod |

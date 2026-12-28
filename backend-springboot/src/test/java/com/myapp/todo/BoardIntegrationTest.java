@@ -67,8 +67,6 @@ class BoardIntegrationTest {
         status(board, null, TODO);
         api.bulk(board.getId(), new BoardController.Bulk(TODO, BoardController.Location.TOP, List.of("A", "B")));
         api.bulk(board.getId(), new BoardController.Bulk(TODO, BoardController.Location.BOTTOM, List.of("C", "D")));
-        assertThat(tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(board.getId()))
-                .extracting(BoardTicket::getPriority).containsExactly(2, 1, 1, 1, 1);
         assertThatThrownBy(() -> api.bulk(board.getId(), new BoardController.Bulk(TODO,
                 BoardController.Location.TOP, List.of("Valid", " ")))).isInstanceOf(RuntimeException.class);
         assertThat(tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(board.getId()).stream()
