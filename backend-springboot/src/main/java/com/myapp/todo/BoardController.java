@@ -177,6 +177,34 @@ public class BoardController {
         }
     }
 
+    public record WorkStatus(Long version, BoardTicket.Status status) {}
+
+    @PutMapping("/{boardId}/tickets/{id}/work-status")
+    public BoardTicket workStatus(@PathVariable String boardId, @PathVariable String id,
+                                  @RequestBody WorkStatus update) {
+        var next = update.status();
+        if (update.version() == null || (next != BoardTicket.Status.IN_PROGRESS && next != BoardTicket.Status.PAUSED))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Expected version and work status");
+        // Serialize with normal edits through commit, without invoking timer transitions.
+        return timer.retire(() -> {
+            boards.findById(boardId).filter(ProjectBoard::isEnabled)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            var ticket = tickets.findById(id).filter(t -> boardId.equals(t.getBoardId()) && t.getDeletedAtMs() == null)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+            if (!update.version().equals(ticket.getVersion()) || timer.isTimingTicket(id))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Ticket changed or timer running");
+            var from = ticket.getStatus();
+            if (from == next) return ticket;
+            if (next == BoardTicket.Status.PAUSED ? from != BoardTicket.Status.IN_PROGRESS
+                    : from != BoardTicket.Status.TODO && from != BoardTicket.Status.PAUSED)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Invalid work transition");
+            var rows = tickets.findByBoardIdAndDeletedAtMsIsNullOrderByTicketNumber(boardId);
+            ticket.setLaneOrder(firstPosition(rows, next, Location.BOTTOM, 1));
+            ticket.setStatus(next);
+            return tickets.save(ticket);
+        });
+    }
+
     @PutMapping("/{boardId}/tickets")
     public BoardTicket saveRequest(@PathVariable String boardId, @RequestBody com.fasterxml.jackson.databind.JsonNode body)
             throws com.fasterxml.jackson.core.JsonProcessingException {

@@ -81,6 +81,7 @@ Default section order:
 - Access only board data. Never read or modify other To Do data. Read work assignments and move tickets only on the production board at `http://127.0.0.1:5555/todo/boards`.
 - Build and test changes only in development. Use synthetic fixtures for tests. Do not deploy ticket changes to production.
 - Work on one ticket at a time. Move it to In Progress before implementation and Paused after verification for user review. Leave Done to the user.
+- For these moves use only `PUT /todo/boards/{boardId}/tickets/{id}/work-status` with the current ticket version and status `IN_PROGRESS` or `PAUSED`. If unavailable or rejected, report the blocker. Never fall back to a regular ticket save, which can change personal timers and daily summaries.
 
 ### Ports
 

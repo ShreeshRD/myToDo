@@ -42,6 +42,40 @@ class BoardIntegrationTest {
                 List.of(new BoardController.Check("Test", false, null)), false, null));
     }
 
+    @Test void workStatusPreservesPersonalTimerAndCreatesNoSummary() throws Exception {
+        now(-120000);
+        var board = api.configure(new BoardController.Settings("Work only", true, null));
+        var ticket = status(board, null, TODO);
+        var task = tasks.save(new TodoItem(DAY, 1, "Other", "Read"));
+        timer.toggleTask(task.getId(), true);
+        var session = timer.active();
+        long count = tasks.count();
+        now(-60000);
+        var start = new BoardController.WorkStatus(ticket.getVersion(), IN_PROGRESS);
+        var working = api.workStatus(board.getId(), ticket.getId(), start);
+        assertThat(working.getStatus()).isEqualTo(IN_PROGRESS);
+        assertThatThrownBy(() -> api.workStatus(board.getId(), ticket.getId(), start))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        var paused = api.workStatus(board.getId(), ticket.getId(),
+                new BoardController.WorkStatus(working.getVersion(), PAUSED));
+        assertThat(paused.getStatus()).isEqualTo(PAUSED);
+        assertThat(timer.active().id()).isEqualTo(session.id());
+        assertThat(tasks.count()).isEqualTo(count);
+        timer.pause(session.id());
+    }
+
+    @Test void workStatusCannotPauseATimedTicket() throws Exception {
+        now(-120000);
+        var board = api.configure(new BoardController.Settings("Timed work", true, null));
+        var ticket = status(board, null, IN_PROGRESS);
+        var session = timer.active();
+        assertThatThrownBy(() -> api.workStatus(board.getId(), ticket.getId(),
+                new BoardController.WorkStatus(ticket.getVersion(), PAUSED)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        assertThat(timer.active().id()).isEqualTo(session.id());
+        timer.pause(session.id());
+    }
+
     @Test void countsOnlyTransitionsAndRetainsHistoryOnDisabledBoards() throws Exception {
         var board = api.configure(new BoardController.Settings("History", true, null));
         now(-120000);
