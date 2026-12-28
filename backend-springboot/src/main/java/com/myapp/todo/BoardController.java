@@ -52,6 +52,11 @@ public class BoardController {
     @GetMapping
     public List<Board> list() {
         timer.expire();
+        return assignments();
+    }
+
+    @GetMapping("/assignments")
+    public List<Board> assignments() {
         Map<String, Map<String, Long>> counts = new HashMap<>();
         for (var row : completions.dailyCounts()) {
             counts.computeIfAbsent(row.getBoardId(), key -> new HashMap<>())

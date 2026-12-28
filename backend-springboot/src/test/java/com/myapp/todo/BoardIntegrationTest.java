@@ -8,6 +8,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 import static com.myapp.todo.BoardTicket.Status.*;
 import static org.assertj.core.api.Assertions.*;
@@ -23,6 +25,7 @@ class BoardIntegrationTest {
     @MockitoBean Clock clock;
     @Autowired BoardController api;
     @Autowired WorkTimer timer;
+    @Autowired SessionRepository sessions;
     @Autowired RecycleBinService bin;
     @Autowired BoardRecycleController trash;
     @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
@@ -55,7 +58,8 @@ class BoardIntegrationTest {
         var working = api.workStatus(board.getId(), ticket.getId(), start);
         assertThat(working.getStatus()).isEqualTo(IN_PROGRESS);
         assertThatThrownBy(() -> api.workStatus(board.getId(), ticket.getId(), start))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
         var paused = api.workStatus(board.getId(), ticket.getId(),
                 new BoardController.WorkStatus(working.getVersion(), PAUSED));
         assertThat(paused.getStatus()).isEqualTo(PAUSED);
@@ -71,9 +75,32 @@ class BoardIntegrationTest {
         var session = timer.active();
         assertThatThrownBy(() -> api.workStatus(board.getId(), ticket.getId(),
                 new BoardController.WorkStatus(ticket.getVersion(), PAUSED)))
-                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+                .isInstanceOfSatisfying(ResponseStatusException.class,
+                        e -> assertThat(e.getStatusCode()).isEqualTo(HttpStatus.CONFLICT));
         assertThat(timer.active().id()).isEqualTo(session.id());
         timer.pause(session.id());
+    }
+
+    @Test void assignmentReadAndWorkMoveLeaveOverdueSessionAndSummaryUntouched() throws Exception {
+        now(-120000);
+        var board = api.configure(new BoardController.Settings("Cutoff", true, null));
+        var waiting = status(board, null, TODO);
+        var running = status(board, null, IN_PROGRESS);
+        var session = sessions.findByActiveSlot(1).orElseThrow();
+        var summary = tasks.findById(session.getSummaryId()).orElseThrow();
+        now(1000);
+        try {
+            assertThat(api.assignments()).anyMatch(b -> b.id().equals(board.getId()));
+            api.workStatus(board.getId(), waiting.getId(),
+                    new BoardController.WorkStatus(waiting.getVersion(), IN_PROGRESS));
+            assertThat(sessions.findById(session.getId()).orElseThrow())
+                    .usingRecursiveComparison().isEqualTo(session);
+            assertThat(tasks.findById(summary.getId()).orElseThrow())
+                    .usingRecursiveComparison().isEqualTo(summary);
+            assertThat(tickets.findById(running.getId()).orElseThrow().getStatus()).isEqualTo(IN_PROGRESS);
+        } finally {
+            timer.expire();
+        }
     }
 
     @Test void countsOnlyTransitionsAndRetainsHistoryOnDisabledBoards() throws Exception {
@@ -122,7 +149,9 @@ class BoardIntegrationTest {
         var parent = api.save(board.getId(), new BoardController.Edit(null, null, "Main", "", 0, null,
                 TODO, List.of(new BoardController.Check("Child", false, 2)), false, null));
         var request = new BoardController.PopOut(parent.getVersion(), 0);
+        assertThat(tickets.findById(parent.getId()).orElseThrow().getPriority()).isZero();
         var child = api.popOut(board.getId(), parent.getId(), request);
+        assertThat(tickets.findById(child.getId()).orElseThrow().getPriority()).isEqualTo(1);
         assertThat(child.getEstimatedMinutes()).isEqualTo(30);
         assertThat(child.getStatus()).isEqualTo(TODO);
         assertThat(tickets.findById(parent.getId()).orElseThrow().getChecklist()).isEqualTo("[]");
