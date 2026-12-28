@@ -76,6 +76,13 @@ Default section order:
 
 ## User Preferences
 
+### Board access
+
+- Access only board data. Never read or modify other To Do data. Read assignments only via `GET http://127.0.0.1:5555/todo/boards/assignments` on production. If unavailable, stop and report it. The regular board list can expire personal timers.
+- Build and test changes only in development. Use synthetic fixtures for tests. Do not deploy ticket changes to production.
+- Work on one ticket at a time. Move it to In Progress before implementation and Paused after verification for user review. Leave Done to the user.
+- Move tickets only on production using `PUT /todo/boards/{boardId}/tickets/{id}/work-status` with the current ticket version and status `IN_PROGRESS` or `PAUSED`. If unavailable or rejected, report the blocker. Never fall back to a regular ticket save, which can change personal timers and daily summaries.
+
 ### Ports
 
 | Service | Dev | Prod |

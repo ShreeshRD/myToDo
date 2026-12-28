@@ -52,6 +52,12 @@ public class WorkTimer {
         return sessions.findByActiveSlot(1).orElse(null);
     }
 
+    // Unlike active(), this check must not expire a session or load task data.
+    synchronized boolean isTimingTicket(String ticketId) {
+        var session = current();
+        return session != null && ticketId.equals(session.getTicketId());
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     public synchronized void recover() {
         expire();

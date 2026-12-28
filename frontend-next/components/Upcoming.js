@@ -6,10 +6,11 @@ import ToDoDay from "./ToDoDay";
 import { DragDropContext } from "@hello-pangea/dnd";
 import { useTasks } from "../contexts/TaskContext";
 
-import { upcomingMove, upcomingRows } from '../lib/upcomingGroups';
+import { upcomingHeaderTarget, upcomingMove, upcomingRows } from '../lib/upcomingGroups';
 import { moveUpcoming, ungroupUpcoming } from '../service';
 
 function insertionIndex(rows, sourceId, target) {
+    if (target.zone === 'first') return 0;
     const index = rows.filter(r => r.id !== sourceId).findIndex(r => r.id === target.id);
     return index + Number(target.zone === 'after' || (target.same && target.id.startsWith('group-')));
 }
@@ -74,6 +75,9 @@ function Upcoming() {
                 } else target = {cancel:true};
             }
             if (!hit) {
+                target = upcomingHeaderTarget(document.querySelectorAll('.weekItems [data-upcoming-date]'), x, y, bounds);
+            }
+            if (!hit && !target) {
                 const origin = document.querySelector('.weekItems .drag-slot');
                 const r = origin && bounds(origin);
                 if (r && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) target = {cancel:true};
@@ -82,7 +86,7 @@ function Upcoming() {
             if (target?.date === active.date && target.zone !== 'join' && !active.whole &&
                 (target.same || !active.group)) {
                 // A standalone card can pass a box as one unit, or join it at the center.
-                if (!active.group && hit.dataset.group) {
+                if (!active.group && hit?.dataset.group) {
                     const members = active.rows.filter(r => r.task.upcomingGroup === hit.dataset.group);
                     target.id = (target.zone === 'before' ? members[0] : members.at(-1)).id;
                 }

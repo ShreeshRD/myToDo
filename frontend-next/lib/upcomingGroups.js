@@ -1,3 +1,16 @@
+// The date and capacity bar sit outside the library's droppable list.
+export function upcomingHeaderTarget(columns, x, y, bounds) {
+    for (const column of columns) {
+        const rect = column.getBoundingClientRect();
+        if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) continue;
+        const list = column.querySelector('.task_items');
+        const first = list.querySelector('.drag-slot, [data-upcoming-row]');
+        const limit = first ? bounds(first).top : list.getBoundingClientRect().top;
+        if (y < limit) return {date: column.dataset.upcomingDate, zone: 'first'};
+    }
+    return null;
+}
+
 // Draggable handles and tasks share one flat index space for keyboard and pointer moves.
 export function upcomingRows(tasks) {
     const groups = new Map();

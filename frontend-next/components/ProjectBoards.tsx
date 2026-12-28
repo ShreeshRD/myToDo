@@ -11,6 +11,14 @@ const boardDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' })
 
 const labels = { BACKLOG: 'Backlog', TODO: 'Todo', IN_PROGRESS: 'In progress', PAUSED: 'Paused', DONE: 'Done' };
 const stages = Object.keys(labels) as Status[];
+function readCollapsed(boardId: string): Status[] {
+    try {
+        const saved = JSON.parse(localStorage.getItem('board-collapsed:' + boardId) ?? '[]');
+        return Array.isArray(saved) ? stages.filter(stage => saved.includes(stage)) : [];
+    } catch {
+        return [];
+    }
+}
 const priorities = ['No priority', 'Low', 'Medium', 'High'];
 type Status = keyof typeof labels;
 type Check = { title: string; done: boolean; points?: number | null };
@@ -190,7 +198,7 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     const [target, setTarget] = useState<string>();
     const [historyPage, setHistoryPage] = useState(0);
     const [expanded, setExpanded] = useState<string[]>([]);
-    const [collapsed, setCollapsed] = useState<Status[]>([]);
+    const [collapsedByBoard, setCollapsedByBoard] = useState<Record<string, Status[]>>({});
     const [draft, edit] = useState<Draft>();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
@@ -211,6 +219,20 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
     const duplicate = boards?.some(b => b.project === name.trim());
     const project = projects.includes(selection) ? selection : projects[0];
     const board = boards?.find(b => b.project === project);
+    const boardId = board?.id;
+    const savedPanels = useMemo(() => boardId ? readCollapsed(boardId) : [], [boardId]);
+    const collapsed = boardId ? collapsedByBoard[boardId] ?? savedPanels : [];
+
+    function togglePanel(status: Status) {
+        if (!boardId) return;
+        const next = collapsed.includes(status) ? collapsed.filter(s => s !== status) : [...collapsed, status];
+        setCollapsedByBoard(prev => ({...prev, [boardId]: next}));
+        try {
+            localStorage.setItem('board-collapsed:' + boardId, JSON.stringify(next));
+        } catch {
+            // Keep the panel usable when browser storage is disabled.
+        }
+    }
 
     const groups = useMemo(() => {
         const map = new Map<string, Ticket[]>();
@@ -333,13 +355,13 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                         <h3>{title}</h3>
                         {!folded && <>
                             <button title="Add item" aria-label={'Add item to ' + title} disabled={busy}
-                                onClick={() => edit({title:'', notes:'', priority:0, status, estimatedMinutes:10, checklist:[]})}><MdAdd/></button>
+                                onClick={() => edit({title:'', notes:'', priority:1, status, estimatedMinutes:10, checklist:[]})}><MdAdd/></button>
                             <button title="Bulk add" aria-label={'Bulk add to ' + title} disabled={busy}
                                 onClick={() => setBulk(status)}><MdPlaylistAdd/></button>
                         </>}
                         <button aria-expanded={!folded} title={folded ? 'Expand' : 'Collapse'}
                             aria-label={(folded ? 'Expand ' : 'Collapse ') + title}
-                            onClick={() => setCollapsed(prev => folded ? prev.filter(s => s !== status) : [...prev, status])}>
+                            onClick={() => togglePanel(status)}>
                             {folded ? <MdChevronRight/> : <MdChevronLeft/>}
                         </button>
                     </div>
@@ -383,9 +405,9 @@ export default function ProjectBoards({ refreshTasks }: { refreshTasks(): Promis
                             }}>
                             <button type="button" className="pb-card" aria-label={t.title} disabled={busy} onClick={() => edit(t)}
                                 {...dragProps(t)}>
-                                {t.priority > 0 && <small>{priorities[t.priority]}</small>}
                                 <span className="pb-title">{t.title}</span>
                                 <span className="pb-row">
+                                    {t.priority > 0 && <small>{priorities[t.priority]}</small>}
                                     <small>{active?.ticketId === t.id && <span title="Timer running" aria-label="Timer running">&#9679; </span>}{formatTimeTaken(t.timeTaken + (active?.ticketId === t.id ? elapsed : 0))}</small>
                                     <small>{pointLabel(ticketPoints(t,children))}</small>
                                 </span>
