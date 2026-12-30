@@ -3,8 +3,9 @@
 import React, { useState, useEffect } from 'react';
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import dayjs from 'dayjs';
-import { RiCheckboxBlankCircleLine, RiCheckboxCircleFill } from "react-icons/ri";
-import DeleteIcon from '@mui/icons-material/Delete';
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import { IoNotificationsOutline, IoTimeOutline } from "react-icons/io5";
+import { projectColor } from "../lib/projectColors";
 import DoneTasks from "./DoneTasks";
 import CustomCheckbox from "./CustomCheckbox";
 import CustomContextMenu from "./CustomContextMenu";
@@ -405,8 +406,7 @@ function TodayView() {
                                     loadGoals();
                                 }
                             }}
-                            icon={<RiCheckboxBlankCircleLine className="checkbox_icon_unchecked" />}
-                            checkedIcon={<RiCheckboxCircleFill className="checkbox_icon_checked" />}
+                            priority={task.priority ?? 0}
                         />
                         <div className="task_label">
                             <span className={task.complete ? 'completed-title' : ''}>
@@ -426,18 +426,31 @@ function TodayView() {
                             <DeleteIcon className="todo_delete_icon" />
                         </button>}
                     </div>
-                    {(task.complete && (task.timeTaken > 0 || active?.summaryId === task.id)) || (subtaskCounts[task.id] && subtaskCounts[task.id].total > 0) || task.pushCount > 0 ? (
-                        <div className="task_infobar">
-                            <span>
-                                {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 &&
-                                    `${subtaskCounts[task.id].done}/${subtaskCounts[task.id].total} subtasks`}
-                                {task.complete && (task.timeTaken > 0 || active?.summaryId === task.id) && ` • ${formatTimeTaken((task.timeTaken || 0) + (active?.summaryId === task.id ? elapsed : 0))}`}
+                    <div className="task_infobar">
+                        {task.assignedTime && task.assignedTime !== "null" && !task.complete && (
+                            <span className="task_meta">
+                                {task.reminderMinutesBefore != null
+                                    ? <IoNotificationsOutline className="task_meta_icon" title="Reminder set" />
+                                    : <IoTimeOutline className="task_meta_icon" />}
+                                {dayjs(`2000-01-01T${task.assignedTime}`).format('h:mm A')}
                             </span>
-                            {task.pushCount > 0 && (
-                                <span className="push-badge">Pushed {task.pushCount}×</span>
-                            )}
-                        </div>
-                    ) : null}
+                        )}
+                        {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 && (
+                            <span className="task_meta">{subtaskCounts[task.id].done}/{subtaskCounts[task.id].total} subtasks</span>
+                        )}
+                        {task.complete && (task.timeTaken > 0 || active?.summaryId === task.id) && (
+                            <span className="task_meta">{formatTimeTaken((task.timeTaken || 0) + (active?.summaryId === task.id ? elapsed : 0))}</span>
+                        )}
+                        {task.pushCount > 0 && (
+                            <span className="push-badge">Pushed {task.pushCount}×</span>
+                        )}
+                        {task.category && task.category !== 'None' && (
+                            <span className="task_meta task_meta--project">
+                                <span className="task_project_hash" style={{ color: projectColor(task.category) }}>#</span>
+                                {task.category}
+                            </span>
+                        )}
+                    </div>
                     {warnTask && warnTask.id === task.id && (
                         <div className="subtask-warning">
                             {warnTask.message}
@@ -514,7 +527,7 @@ function TodayView() {
                         {/* Overdue Section */}
                         {overdueTasks.length > 0 && (
                             <div className="overdue-section">
-                                <h3>Overdue</h3>
+                                <h3>Overdue <span className="today-count">{overdueTasks.length}</span></h3>
                                 <Droppable droppableId="overdue">
                                     {(provided) => (
                                         <div
@@ -532,7 +545,7 @@ function TodayView() {
 
                         {/* Unassigned Tasks */}
                         <div className="unassigned-section">
-                            <h3>Tasks</h3>
+                            <h3>Tasks {todayTasks.length > 0 && <span className="today-count">{todayTasks.length}</span>}</h3>
                             <Droppable droppableId="unassigned">
                                 {(provided) => (
                                     <div
@@ -577,18 +590,9 @@ function TodayView() {
                                                     {...provided.droppableProps}
                                                     className={`slot-droppable${snapshot.isDraggingOver ? ' dragging-over' : ''}${isPast ? ' past' : ''}`}
                                                 >
-                                                    {/* Dark Overlay for Past Slots or Dragging Over */}
-                                                    {(isPast || snapshot.isDraggingOver) && !lineStyle && (
-                                                        <div className="dark-overlay" style={{ height: '100%' }} />
-                                                    )}
-
+                                                    {/* Current-time line */}
                                                     {lineStyle && (
-                                                        <>
-                                                            {/* Darken area before line */}
-                                                            <div className="dark-overlay" style={{ height: lineStyle.top }} />
-                                                            {/* The Line */}
-                                                            <div className="current-time-line" style={{ top: lineStyle.top }} />
-                                                        </>
+                                                        <div className="current-time-line" style={{ top: lineStyle.top }} />
                                                     )}
 
                                                     {/* Content */}

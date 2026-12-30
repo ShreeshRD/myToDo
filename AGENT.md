@@ -90,6 +90,8 @@ Default section order:
 | Frontend (Next.js) | 3001 | 3001 |
 | Backend (Spring Boot) | 8000 | 5555 |
 
+The Android app has no port; it reaches the backend at a user-configured URL (LAN IP or Tailscale, prod port 5555).
+
 Frontend always runs on 3001. Backend dev runs on 8000, prod runs on 5555.
 
 ### Deploy
@@ -112,3 +114,11 @@ When the user requests a durable behavior change, record it here or in the relev
 | Frontend | `frontend-next/AGENT.md` | Next.js components, contexts, hooks, utilities |
 | Plan & Analysis | `plan/AGENT.md` | Implementation plans, flow analysis, project docs |
 | MCP Server | `mcp/AGENT.md` | HTTP MCP bridge and tool schemas (tasks, goals, skills, subtasks) |
+| Android App | `android/AGENT.md` | Native Kotlin/Compose client, offline Room store, sync with the backend, native reminders |
+
+## Cross-Cutting Contracts
+
+- Recurring tasks: only the backend creates next occurrences (on completion through the API or a sync push). Clients never do.
+- Sync: offline clients use `/todo/sync/*` (contract in `backend-springboot/AGENT.md`). Any native SQL that changes a synced task field must also set `updated_at` and `synced_at`, and permanent deletes must leave a `sync_tombstone`.
+- Reminders: `reminderMinutesBefore` on a task with `assignedTime`; the web fires them while a tab is open, Android via native alarms.
+- Design: `frontend-next/styles/tokens.scss` + `plan/design-system.md` are the shared visual source of truth for web and Android.

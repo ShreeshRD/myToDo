@@ -142,11 +142,12 @@ public class ScratchpadService {
                         var now = java.sql.Timestamp.valueOf(LocalDateTime.now());
                         jdbc.update("""
                             INSERT INTO todo_item (id, category, name, description, task_date, created_at,
-                              complete, in_progress, long_term, priority, repeat_type, repeat_duration, day_order)
-                            SELECT ?, ?, ?, ?, ?, ?, false, false, false, 0, ?, 0, COALESCE(MAX(day_order), 0)+1
+                              complete, in_progress, long_term, priority, repeat_type, repeat_duration, uuid, updated_at, synced_at, day_order)
+                            SELECT ?, ?, ?, ?, ?, ?, false, false, false, 0, ?, 0, ?, ?, ?, COALESCE(MAX(day_order), 0)+1
                             FROM todo_item WHERE task_date = ?
                             """, ids.task(), category, name, note.toString().stripTrailing(), date, now,
-                            TodoItem.RepeatPattern.NONE.ordinal(), date);
+                            TodoItem.RepeatPattern.NONE.ordinal(), java.util.UUID.randomUUID().toString(),
+                            now.getTime(), now.getTime(), date);
                         jdbc.update("""
                             INSERT INTO task_event (id, task_id, created_at, type, detail)
                             VALUES (?, ?, ?, 'CREATED', 'Created from Idea Dump')

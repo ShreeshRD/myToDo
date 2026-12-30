@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteIcon from '@mui/icons-material/Delete';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
+import { projectColor } from '../lib/projectColors';
 import EditIcon from '@mui/icons-material/EditOutlined';
 import '../styles/projectManagerModal.scss';
 
@@ -132,7 +133,7 @@ const ProjectManagerModal = ({
 
     return (
         <div className={`pm-overlay ${theme}`}>
-            <div className="pm-modal" ref={modalRef}>
+            <div className="pm-modal" ref={modalRef} role="dialog" aria-modal="true" aria-label="Manage projects">
                 {editing !== null ? (
                     <form className="pm-confirm-popup" onSubmit={submitRename}>
                         <h3>Rename project</h3>
@@ -168,6 +169,7 @@ const ProjectManagerModal = ({
                                 >
                                     <div className="pm-project-left">
                                         <DragIndicatorIcon className="pm-drag-handle" />
+                                        <span className="pm-project-dot" style={{ '--dot': projectColor(project) }} />
                                         <span className="pm-project-name">{project}</span>
                                     </div>
                                     <button className="pm-edit" title="Rename project" aria-label={`Rename ${project}`}
@@ -188,6 +190,9 @@ const ProjectManagerModal = ({
                     )}
                 </div>
 
+                {localProjects.length > 1 && (
+                    <div className="pm-footer">Drag to reorder</div>
+                )}
                 </> : (
                         <div className="pm-confirm-popup">
                             <h3>Delete &quot;{deleteConfirm}&quot;?</h3>

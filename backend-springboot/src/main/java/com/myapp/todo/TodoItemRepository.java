@@ -19,7 +19,7 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
     // Hibernate adds an undeclared alias to SQLite bulk updates with SQLRestriction.
     // Use explicit SQL for these writes and enforce visibility in each statement.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
-    @Query(nativeQuery = true, value = "update todo_item set deleted_at_ms = :now, in_progress = false where id = :id and deleted_at_ms is null")
+    @Query(nativeQuery = true, value = "update todo_item set deleted_at_ms = :now, in_progress = false, updated_at = :now, synced_at = :now where id = :id and deleted_at_ms is null")
     int recycle(@Param("id") Long id, @Param("now") long now);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
@@ -28,7 +28,8 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(nativeQuery = true, value = """
-            update todo_item set category = :newName, archived_project = null
+            update todo_item set category = :newName, archived_project = null,
+                updated_at = :#{T(java.lang.System).currentTimeMillis()}, synced_at = :#{T(java.lang.System).currentTimeMillis()}
             where category = :oldName
             and (complete = false or coalesce(archived_project, false) = false)
             """)
@@ -91,8 +92,30 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
     @Modifying
     @Transactional
     @Query(nativeQuery = true, value = """
-            update todo_item set complete = true, completed_at = :completedAt, in_progress = false
+            update todo_item set complete = true, completed_at = :completedAt, in_progress = false,
+                updated_at = :#{T(java.lang.System).currentTimeMillis()}, synced_at = :#{T(java.lang.System).currentTimeMillis()}
             where id = :id and complete = false and deleted_at_ms is null
             """)
     int markCompleteIfOpen(@Param("id") Long id, @Param("completedAt") LocalDateTime completedAt);
+
+    java.util.Optional<TodoItem> findByUuid(String uuid);
+
+    List<TodoItem> findBySyncedAtGreaterThan(Long since);
+
+    /** Records when a sync client made its edit, for last write wins; includes recycled rows. */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query(nativeQuery = true, value = "update todo_item set updated_at = :editedAt, synced_at = :#{T(java.lang.System).currentTimeMillis()} where uuid = :uuid")
+    int stampClientEdit(@Param("uuid") String uuid, @Param("editedAt") long editedAt);
+
+    /** Call before permanently deleting a row, so sync clients still learn it is gone. */
+    @Modifying(flushAutomatically = true)
+    @Transactional
+    @Query(nativeQuery = true, value = """
+            insert into sync_tombstone (uuid, updated_at, synced_at)
+            select t.uuid, :#{T(java.lang.System).currentTimeMillis()}, :#{T(java.lang.System).currentTimeMillis()} from todo_item t
+            where t.id = :id and t.uuid is not null
+            and not exists (select 1 from sync_tombstone s where s.uuid = t.uuid)
+            """)
+    int recordTombstone(@Param("id") Long id);
 }

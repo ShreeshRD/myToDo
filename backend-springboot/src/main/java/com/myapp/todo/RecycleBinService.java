@@ -41,9 +41,10 @@ public class RecycleBinService {
     public void restore(long id, long deletedAt) {
         // Match the exact deletion so a stale tab cannot undo a subsequent delete.
         int changed = jdbc.update("""
-                update todo_item set deleted_at_ms = null
+                update todo_item set deleted_at_ms = null, updated_at = ?, synced_at = ?
                 where id = ? and deleted_at_ms = ? and deleted_at_ms > ?
-                """, id, deletedAt, System.currentTimeMillis() - RETENTION);
+                """, System.currentTimeMillis(), System.currentTimeMillis(),
+                id, deletedAt, System.currentTimeMillis() - RETENTION);
         if (changed != 1) throw new ResponseStatusException(HttpStatus.GONE, "Task is no longer in the recycle bin");
         // A goal or skill can be removed while the task is hidden. Give an
         // orphaned backlog step a date so the restored task remains reachable.
@@ -68,6 +69,13 @@ public class RecycleBinService {
         String expired = "select id from todo_item where deleted_at_ms <= ?";
         jdbc.update("delete from subtask where task_id in (" + expired + ")", cutoff);
         jdbc.update("delete from task_event where task_id in (" + expired + ")", cutoff);
+        // Sync clients offline since the deletion still need to hear about it.
+        jdbc.update("""
+                insert into sync_tombstone (uuid, updated_at, synced_at)
+                select t.uuid, t.updated_at, t.synced_at from todo_item t
+                where t.deleted_at_ms <= ? and t.uuid is not null
+                and not exists (select 1 from sync_tombstone s where s.uuid = t.uuid)
+                """, cutoff);
         jdbc.update("delete from todo_item where deleted_at_ms <= ?", cutoff);
         jdbc.update("delete from board_ticket where deleted_at_ms <= ?", cutoff);
     }

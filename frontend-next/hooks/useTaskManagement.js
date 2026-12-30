@@ -104,22 +104,17 @@ const useTaskManagement = () => {
             return;
         }
 
+        // Functional updates: this also runs from async callbacks holding stale state
         if (task.taskDate < dayjs().format("YYYY-MM-DD")) {
-            const updatedOverdue = sortTasks([...(overdueTasks.overdue || []), task]);
-            setOverdueTasks(prevTaskDays => ({
-                ...prevTaskDays,
-                overdue: updatedOverdue
+            setOverdueTasks(prev => ({
+                ...prev,
+                overdue: sortTasks([...(prev.overdue || []), task])
             }));
         }
         else {
-            const updatedTaskDaysForDate = [
-                ...(taskDays[task.taskDate] || []),
-                task
-            ].sort((a, b) => a.dayOrder - b.dayOrder);
-
-            setTaskDays(prevTaskDays => ({
-                ...prevTaskDays,
-                [task.taskDate]: updatedTaskDaysForDate
+            setTaskDays(prev => ({
+                ...prev,
+                [task.taskDate]: [...(prev[task.taskDate] || []), task].sort((a, b) => a.dayOrder - b.dayOrder)
             }));
         }
     }
@@ -235,10 +230,13 @@ const useTaskManagement = () => {
             }
         } else {
             // For non-complete field updates, update task across overdue and taskDays
+            // The backend takes the string "null" to clear these; local state holds a real null
+            const clears = (field === "assignedTime" || field === "reminderMinutesBefore") && value === "null";
+            const stateValue = clears ? null : value;
             if (isOverdue) {
                 const updatedOverdue = { ...overdueTasks };
                 updatedOverdue.overdue = (updatedOverdue.overdue || []).map(task =>
-                    task.id.toString() === targetId ? { ...task, [field]: value } : task
+                    task.id.toString() === targetId ? { ...task, [field]: stateValue } : task
                 );
                 updatedOverdue.overdue = sortTasks(updatedOverdue.overdue);
                 setOverdueTasks(updatedOverdue);
@@ -247,7 +245,7 @@ const useTaskManagement = () => {
             const updatedTaskDays = { ...taskDays };
             for (const d in updatedTaskDays) {
                 updatedTaskDays[d] = updatedTaskDays[d].map((task) =>
-                    task.id.toString() === targetId ? { ...task, [field]: value } : task
+                    task.id.toString() === targetId ? { ...task, [field]: stateValue } : task
                 );
             }
             setTaskDays(updatedTaskDays);
@@ -449,7 +447,7 @@ const useTaskManagement = () => {
         updateTask,
         removeTask,
         moveTask,
-        updateBackend
+        updateBackend,
     };
 };
 

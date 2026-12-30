@@ -2,10 +2,10 @@
 
 import React from "react";
 import { Droppable, Draggable } from "@hello-pangea/dnd";
-import { RiCheckboxBlankCircleLine, RiCheckboxCircleFill } from "react-icons/ri";
 import { BsArrowRepeat } from "react-icons/bs";
 import AddIcon from "@mui/icons-material/Add";
-import DeleteIcon from '@mui/icons-material/Delete';
+import DeleteIcon from '@mui/icons-material/DeleteOutline';
+import { IoNotificationsOutline, IoTimeOutline } from "react-icons/io5";
 import DoneTasks from "./DoneTasks";
 import CustomCheckbox from "./CustomCheckbox";
 import CustomContextMenu from "./CustomContextMenu";
@@ -15,6 +15,8 @@ import { useTasks } from "../contexts/TaskContext";
 import { useStopwatch } from "../contexts/StopwatchContext";
 import { useUI } from "../contexts/UIContext";
 import { formatTaskDate, formatDateShort, formatTimeTaken } from "../lib/dateHelpers";
+import { projectColor } from "../lib/projectColors";
+import dayjs from "dayjs";
 
 import { MdClose, MdDragIndicator } from 'react-icons/md';
 
@@ -112,8 +114,7 @@ function ToDoDay({ tasks, done = [], overdueCount = 0, date, id, rows, saving, p
                             showRowWarning(task.id, result.warning);
                         }
                     }}
-                    icon={<RiCheckboxBlankCircleLine className="checkbox_icon_unchecked" />}
-                    checkedIcon={<RiCheckboxCircleFill className="checkbox_icon_checked" />}
+                    priority={task.priority ?? 0}
                 />
                 <div className="task_label">
                     <span className={task.complete ? 'completed-title' : ''}>
@@ -134,16 +135,34 @@ function ToDoDay({ tasks, done = [], overdueCount = 0, date, id, rows, saving, p
                 </button>}
             </div>
             <div className="task_infobar">
-                <span>
-                    {date === "Overdue" && formatDateShort(task.taskDate)}
-                    {task.repeatType !== "NONE" && <BsArrowRepeat className="repeat_icon" />}
-                    {task.category && task.category !== 'None' && ` #${task.category}`}
-                    {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 &&
-                        ` • ${subtaskCounts[task.id].done}/${subtaskCounts[task.id].total}`}
-                    {task.complete && (task.timeTaken > 0 || active?.summaryId === task.id) && ` • ${formatTimeTaken((task.timeTaken || 0) + (active?.summaryId === task.id ? elapsed : 0))}`}
-                </span>
+                {date === "Overdue" && (
+                    <span className="task_meta task_meta--overdue">{formatDateShort(task.taskDate)}</span>
+                )}
+                {task.assignedTime && task.assignedTime !== "null" && !task.complete && (
+                    <span className="task_meta">
+                        {task.reminderMinutesBefore != null
+                            ? <IoNotificationsOutline className="task_meta_icon" title="Reminder set" />
+                            : <IoTimeOutline className="task_meta_icon" />}
+                        {dayjs(`2000-01-01T${task.assignedTime}`).format('h:mm A')}
+                    </span>
+                )}
+                {task.repeatType && task.repeatType !== "NONE" && (
+                    <span className="task_meta"><BsArrowRepeat className="repeat_icon" /></span>
+                )}
+                {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 && (
+                    <span className="task_meta">{subtaskCounts[task.id].done}/{subtaskCounts[task.id].total}</span>
+                )}
+                {task.complete && (task.timeTaken > 0 || active?.summaryId === task.id) && (
+                    <span className="task_meta">{formatTimeTaken((task.timeTaken || 0) + (active?.summaryId === task.id ? elapsed : 0))}</span>
+                )}
                 {task.pushCount > 0 && (
                     <span className="push-badge">Pushed {task.pushCount}×</span>
+                )}
+                {task.category && task.category !== 'None' && (
+                    <span className="task_meta task_meta--project">
+                        <span className="task_project_hash" style={{ color: projectColor(task.category) }}>#</span>
+                        {task.category}
+                    </span>
                 )}
             </div>
             {warnTask && warnTask.id === task.id && (
@@ -155,7 +174,10 @@ function ToDoDay({ tasks, done = [], overdueCount = 0, date, id, rows, saving, p
 
     return (
         <div className="tasks" data-upcoming-date={past || date === 'Overdue' ? undefined : date}>
-            <div className="todo_items_title"><b suppressHydrationWarning>{title}</b></div>
+            <div className={`todo_items_title${id === 100 ? ' overdue' : ''}`}>
+                <b suppressHydrationWarning>{title}</b>
+                {tasks.length > 0 && <span className="todo_items_count">{tasks.filter(t => !t.complete).length || ''}</span>}
+            </div>
             {/* Overdue is not a dated day — it stays out of the 3h budget. */}
             {id !== 100 && <DayCapacityBar tasks={[...tasks, ...done]} />}
             <Droppable droppableId={date} isCombineEnabled isDropDisabled={past}>
@@ -235,7 +257,7 @@ function ToDoDay({ tasks, done = [], overdueCount = 0, date, id, rows, saving, p
                         {date !== "Overdue" ? (
                             <div className="footer_div">
                                 <button className={`tasks_footer ${theme}`} onClick={() => callPopup(date)}>
-                                    <AddIcon className="add-icon" />
+                                    <span className="tasks_footer_icon"><AddIcon className="add-icon" /></span>
                                     Add task
                                 </button>
                             </div>

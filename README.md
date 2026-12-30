@@ -1,34 +1,28 @@
-Demo website:
+# myToDo
 
-Note - Refreshing the page will reset the data.
-https://shreeshrd.github.io/myToDo/
+A personal task manager: a Spring Boot + SQLite backend, a Next.js web app, a native Android app with offline sync, and an MCP server.
 
-Project Details -
-Front end and backend interact through a REST API.
-Front end is a clone of a popular To Do list app. 
-Backend developed with Spring Boot connecting to a local SQLite database (`todo.db`).
+**Full guide:** [`plan/project-overview.md`](plan/project-overview.md) covers architecture, features, and how to run and test every part.
 
-Installation notes - npm i
-Run and build frontend with:
+## Quick start
+
+Prerequisites: Java 21 (or Docker), Node.js.
+
+```bash
+# Backend — http://localhost:8000
+cd backend-springboot && ./mvnw spring-boot:run
+
+# Web app — http://localhost:3001
+cd frontend-next && npm install && npm run dev
 ```
-npm run dev
-npm run build
-```
-Run and build backend with:
-```
-./mvnw spring-boot:run
-./mvnw clean package
-```
-Set profile with - SPRING_PROFILES_ACTIVE=prod
+
+No local JDK 21? Run the backend with Docker instead: `cd backend-springboot && docker compose up -d --build` (prod profile, port 5555).
+
+## Production and operations
 
 Windows: run both dev servers with `dev.cmd` or `.\dev.ps1` (Ctrl+C stops both).
 
 For production deployment, run `./update-prod.sh` on Linux. On Windows, deploy once with `update-prod.cmd`, then run `./install-prod-service.ps1` from an elevated PowerShell to register the `todo-backend` service. It uses WinSW for automatic startup and restart after failures. Subsequent deployments use `update-prod.cmd` from an elevated terminal. Check status with `Get-Service todo-backend` and find service logs in the sibling `todo-prod/service/logs` directory.
-
-Pre-Requisites - 
-Java Version 21
-SQLite database file (`todo.db` in `backend-springboot/`)
-
 
 ### Scratchpad pages
 
@@ -49,3 +43,5 @@ The approval endpoint requires the exact previous document. On a conflict, reloa
 In Upcoming, drag an open task onto the center of another to group them. Edges reorder. Drag a member out to separate it or drag the dotted grip to move open members together. The server updates group membership, date and order in one transaction. Overdue retains membership without rewriting due dates. Completed members keep their own history.
 
 Copy for AI in the drawer and task context menu uses the same Markdown formatter. It reads task details, checklist and activity, then writes to the local clipboard. It does not contact a model.
+
+Demo (data resets on refresh): https://shreeshrd.github.io/myToDo/

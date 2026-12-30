@@ -19,7 +19,7 @@ All files under `backend-springboot/`.
 - Controller → Service → Repository pattern
 - JPA entities map to SQLite (`todo-dev.db` for dev; `/run/media/arch/HDD/My Docs/todo.db` on Linux or `D:/My Docs/todo.db` on Windows for prod). Override `todo.prod.database` when needed.
 - REST endpoints serve the frontend via JSON
-- Cross-origin requests from frontend are configured in `WebConfig`
+- Cross-origin requests from frontend are configured in `WebConfig`; allowed origins come from `app.cors.allowed-origin-patterns` (env `APP_CORS_ALLOWED_ORIGIN_PATTERNS`)
 - Query endpoints: `/todo/query`, `/todo/count`, `/todo/item/{id}`, `/todo/projects`
 - The ordered sidebar project list is stored separately in `ProjectList`: `POST /todo/project-list/initialize` imports a browser list only if no database list exists; `PUT /todo/project-list` checks the previous ordered names before adding or reordering. Removal uses `remove` and `deleteIncomplete` in the same transaction as task changes.
 - Multi-field task edits use `POST /todo/patch/{id}` (JSON map) so a task keeps its ID; the single-field `/todo/update` remains for simple mutations
@@ -37,6 +37,20 @@ All files under `backend-springboot/`.
 - Roadmap steps are goal-linked tasks with `roadmapOrder`; undated incomplete steps are a hidden draft outside `ROADMAP` mode and are deleted when a non-roadmap goal completes. `reorderRoadmap` validates the full id set (no duplicates, no foreign ids) before writing any order
 - Skills: `SkillOccurrence` (`goalId`, `date`, `durationMinutes` 1–5 rating required). REST: `GET/POST /todo/skills/{skillId}/occurrences`, `PATCH/DELETE /todo/skills/occurrences/{id}`. Occurrences never become tasks and never feed the global heatmap. `GoalView.occurrenceCount` is populated only for `kind=SKILL`
 - Activity timeline: `TaskEvent` via `GET /todo/events/{taskId}` (created/completed/uncompleted/pushed/edited)
+
+- `reminderMinutesBefore` is relative to `assignedTime`. Recurring occurrences and deferred copies carry both when a reminder is set
+- `repeatType` is stored as an enum ordinal: never reorder `RepeatPattern` constants, only append
+
+## Sync (offline clients)
+
+- `GET /todo/sync/changes?since=` returns `{serverTime, items}`: every task written after `since`, including `deleted=true` tombstones. Clients send `serverTime` back as the next `since`
+- `POST /todo/sync/push` takes `{items}`, full snapshots keyed by `uuid` with the client's `updatedAt`. A snapshot applies only if its `updatedAt` is newer. The response holds the stored version of each task plus any next occurrences created
+- `updatedAt` is the edit time and decides conflicts; `syncedAt` is the server write time and drives the cursor, so an old offline edit pushed late still reaches other clients. `syncedAt` is not in the JSON
+- `TodoItem.stampSync` sets both on every entity write. Native SQL that changes a synced field must set `updated_at` and `synced_at` itself
+- Pushes go through `TodoService.applySyncUpdate`/`applySyncInsert`, so timers, timeline events, recurrence and deferred copies behave as they do on the web. `timeTaken` and `inProgress` are never taken from a client. Board history is read-only: the client gets the server copy back. Completing a skill task from a phone without a known duration logs no practice
+- A deletion on a phone moves the task to the recycle bin; a newer edit restores it. Purges and other permanent deletes must leave a row in `sync_tombstone` (`recordTombstone` before `deleteById`)
+- Do not make `SyncService.push` transactional: see the SQLite note above
+- `SyncBackfill` fills `uuid`/`updatedAt`/`syncedAt` at startup, moves rows from the old `deleted` column to the recycle bin, and creates the unique index on `uuid`
 
 ## Work Guidance
 

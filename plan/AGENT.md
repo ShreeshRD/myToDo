@@ -24,6 +24,14 @@ All files under `plan/` and top-level analysis/plan docs (e.g., `fix_unsaved_cha
 
 None yet.
 
+## Plan Document Index
+
+| Document | Purpose |
+|---|---|
+| `project-overview.md` | What the app does, architecture, and how to run/test every service |
+| `design-system.md` | Visual design tokens and component rules shared by the web app and the Android app |
+| `task-time-estimate-plan.md` | Task time estimates |
+
 ## Child DOX Index
 
 None

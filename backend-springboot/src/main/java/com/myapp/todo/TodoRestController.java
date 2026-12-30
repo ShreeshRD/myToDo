@@ -6,9 +6,11 @@ import com.myapp.todo.dto.TaskCounts;
 import com.myapp.todo.dto.TaskQuery;
 import com.myapp.todo.dto.TodoOperationResult;
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 
 import org.springframework.web.bind.annotation.*;
@@ -66,9 +68,12 @@ public class TodoRestController {
             @RequestParam(required = false) Integer priority,
             @RequestParam(required = false) Boolean longTerm,
             @RequestParam(required = false) Long goalId,
-            @RequestParam(required = false) Long skillId) {
+            @RequestParam(required = false) Long skillId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.TIME) LocalTime assignedTime,
+            @RequestParam(required = false) Integer reminderMinutesBefore) {
 
-        return todoService.addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId, skillId);
+        return todoService.addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId, skillId,
+                assignedTime, reminderMinutesBefore);
     }
 
     @PostMapping("/update")

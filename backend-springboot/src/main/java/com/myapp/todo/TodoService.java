@@ -133,6 +133,13 @@ public class TodoService {
     public TodoOperationResult addTask(String category, String name, LocalDate taskDate,
             TodoItem.RepeatPattern repeatType, Integer repeatDuration, Integer priority, Boolean longTerm,
             Long goalId, Long skillId) {
+        return addTask(category, name, taskDate, repeatType, repeatDuration, priority, longTerm, goalId, skillId,
+                null, null);
+    }
+
+    public TodoOperationResult addTask(String category, String name, LocalDate taskDate,
+            TodoItem.RepeatPattern repeatType, Integer repeatDuration, Integer priority, Boolean longTerm,
+            Long goalId, Long skillId, java.time.LocalTime assignedTime, Integer reminderMinutesBefore) {
         // Calculate next order for the task date
         int nextOrder = nextOrderFor(taskDate);
 
@@ -142,6 +149,8 @@ public class TodoService {
         item.setRepeatDuration(repeatDuration != null ? repeatDuration : 0);
         item.setPriority(priority != null ? priority : 0);
         item.setLongTerm(longTerm != null ? longTerm : false);
+        item.setAssignedTime(assignedTime);
+        item.setReminderMinutesBefore(reminderMinutesBefore);
         if (goalId != null) {
             requireLinkableGoalOrHttp(goalId);
             item.setGoalId(goalId);
@@ -275,6 +284,7 @@ public class TodoService {
             clone.setGoalId(original.getGoalId());
             clone.setSkillId(original.getSkillId());
             clone.setEstimatedMinutes(original.getEstimatedMinutes());
+            copyReminder(original, clone);
             clone.setChainRootId(original.getChainRootId());
             clone.setPushedFromId(original.getId());
             clone.setPushCount(nextPushCount);
@@ -297,6 +307,7 @@ public class TodoService {
             // Compensate: leave the original open so the client can retry cleanly.
             if (savedClone != null) {
                 try {
+                    repository.recordTombstone(savedClone.getId());
                     repository.deleteById(savedClone.getId());
                     taskEventService.deleteForTask(savedClone.getId());
                     subtaskService.deleteForTask(savedClone.getId());
@@ -364,6 +375,7 @@ public class TodoService {
                         repository.save(original);
                     }
                 }
+                repository.recordTombstone(clone.getId());
                 repository.deleteById(clone.getId());
                 taskEventService.deleteForTask(clone.getId());
                 subtaskService.deleteForTask(clone.getId());
@@ -577,6 +589,7 @@ public class TodoService {
         next.setSkillId(source.getSkillId());
         // timeTaken does not travel; only the explicit estimate does.
         next.setEstimatedMinutes(source.getEstimatedMinutes());
+        copyReminder(source, next);
         try {
             TodoItem saved = repository.save(next);
             taskEventService.record(saved.getId(), "CREATED",
@@ -586,6 +599,14 @@ public class TodoService {
         } catch (RuntimeException e) {
             logger.error("Failed to create next occurrence of task {}: {}", source.getId(), e.getMessage());
             return null;
+        }
+    }
+
+    /** A reminder is relative to the scheduled time, so the two travel together. */
+    private static void copyReminder(TodoItem from, TodoItem to) {
+        if (from.getReminderMinutesBefore() != null) {
+            to.setAssignedTime(from.getAssignedTime());
+            to.setReminderMinutesBefore(from.getReminderMinutesBefore());
         }
     }
 
@@ -691,6 +712,9 @@ public class TodoService {
                 break;
             case "assignedTime":
                 item.setAssignedTime(value.equals("null") ? null : java.time.LocalTime.parse(value));
+                break;
+            case "reminderMinutesBefore":
+                item.setReminderMinutesBefore(value.isBlank() || "null".equals(value) ? null : Integer.valueOf(value));
                 break;
             case "longTerm":
                 item.setLongTerm(Boolean.parseBoolean(value));
@@ -826,6 +850,91 @@ public class TodoService {
                 return "estimate";
             default:
                 return field;
+        }
+    }
+
+    /**
+     * Applies a sync client's snapshot to an existing task under the same rules as a web
+     * edit. Tracked time and the running timer belong to the server and are not taken from
+     * the client. Returns the stored task, plus the next occurrence if one was created.
+     */
+    List<TodoItem> applySyncUpdate(long id, TodoItem in, long editedAt) {
+        synchronized (timer) {
+            if (in.isComplete()) timer.stopTask(id);
+            TodoItem item = repository.findById(id).orElseThrow();
+            String uuid = item.getUuid();
+            TodoItem next = null;
+            // Board history is read-only: only the stamp below changes, so the client adopts our copy.
+            if (item.getBoardId() == null) {
+                boolean wasComplete = item.isComplete();
+                LocalDateTime previousCompletedAt = item.getCompletedAt();
+                copySyncFields(in, item, editedAt);
+                TodoItem saved;
+                try {
+                    saved = saveTaskUpdate(item, wasComplete, Map.of());
+                } catch (IllegalArgumentException e) {
+                    // The phone cannot ask for a practice duration; complete without logging practice.
+                    saved = repository.save(item);
+                }
+                boolean completed = !wasComplete && saved.isComplete();
+                boolean reopened = wasComplete && !saved.isComplete();
+                recordBestEffort(() -> {
+                    if (completed || reopened) recordCompletionEvent(id, completed);
+                    else recordEditEvent(id, "from a synced device");
+                });
+                if (reopened) releaseDeferredClonesOrRestore(id, item, true, previousCompletedAt);
+                if (completed) next = generateNextOccurrence(saved);
+            }
+            repository.stampClientEdit(uuid, editedAt);
+            return withNext(repository.findById(id).orElseThrow(), next);
+        }
+    }
+
+    /** Inserts a task created on a sync client. */
+    List<TodoItem> applySyncInsert(TodoItem in, long editedAt) {
+        synchronized (timer) {
+            TodoItem item = new TodoItem(null, null, null, null);
+            item.setUuid(in.getUuid());
+            copySyncFields(in, item, editedAt);
+            TodoItem saved = repository.save(item);
+            recordBestEffort(() -> {
+                taskEventService.record(saved.getId(), "CREATED", "Task created");
+                if (saved.isComplete()) recordCompletionEvent(saved.getId(), true);
+            });
+            TodoItem next = saved.isComplete() ? generateNextOccurrence(saved) : null;
+            repository.stampClientEdit(in.getUuid(), editedAt);
+            return withNext(repository.findById(saved.getId()).orElseThrow(), next);
+        }
+    }
+
+    private static List<TodoItem> withNext(TodoItem item, TodoItem next) {
+        return next == null ? List.of(item) : List.of(item, next);
+    }
+
+    private void copySyncFields(TodoItem in, TodoItem item, long editedAt) {
+        item.setName(in.getName());
+        item.setCategory(in.getCategory() == null || in.getCategory().isBlank() ? "None" : in.getCategory());
+        boolean moved = !java.util.Objects.equals(in.getTaskDate(), item.getTaskDate());
+        if (moved) {
+            item.setUpcomingGroup(null);
+            item.setTaskDate(in.getTaskDate());
+        }
+        if (in.getDayOrder() != null) {
+            item.setDayOrder(in.getDayOrder());
+        } else if (moved || item.getDayOrder() == null) {
+            item.setDayOrder(in.getTaskDate() == null ? 0 : nextOrderFor(in.getTaskDate()));
+        }
+        item.setPriority(in.getPriority() == null ? 0 : in.getPriority());
+        item.setRepeatType(in.getRepeatType() == null ? TodoItem.RepeatPattern.NONE : in.getRepeatType());
+        item.setRepeatDuration(in.getRepeatDuration() == null ? 0 : in.getRepeatDuration());
+        item.setAssignedTime(in.getAssignedTime());
+        item.setReminderMinutesBefore(in.getReminderMinutesBefore());
+        item.setLongTerm(in.isLongTerm() || item.getGoalId() != null);
+        if (in.isComplete() != item.isComplete()) {
+            item.setComplete(in.isComplete());
+            item.setCompletedAt(in.isComplete()
+                    ? LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(editedAt), COMPLETION_ZONE)
+                    : null);
         }
     }
 

@@ -150,6 +150,7 @@ public class GoalService {
                     && !step.isComplete();
             if (isDraftStep) {
                 timer.stopTask(step.getId());
+                taskRepository.recordTombstone(step.getId());
                 taskRepository.deleteById(step.getId());
                 taskEventService.deleteForTask(step.getId());
                 subtaskService.deleteForTask(step.getId());

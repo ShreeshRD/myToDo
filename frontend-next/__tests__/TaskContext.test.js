@@ -100,6 +100,7 @@ describe('TaskContext', () => {
             repeatDuration: String(repeatDuration),
             dayOrder: String(taskOrder),
             assignedTime: 'null',
+            reminderMinutesBefore: 'null',
             goalId: 'null',
             estimatedMinutes: 'null',
             skillId: 'null',
@@ -131,7 +132,31 @@ describe('TaskContext', () => {
         });
 
         expect(service.addTask).toHaveBeenCalledWith(
-            'New estimated', '2025-12-21', 'Work', 1, 'NONE', 0, false, null, 30, 9
+            'New estimated', '2025-12-21', 'Work', 1, 'NONE', 0, false, null, 30, 9, null, null
         );
+    });
+
+    it('saves a reminder with its time, and drops it when the task has no time', async () => {
+        const wrapper = ({ children }) => <TaskProvider>{children}</TaskProvider>;
+        service.updateTaskFields.mockResolvedValue({ status: 'Updated' });
+        service.addTask.mockResolvedValue({ id: 5, name: 'Call', taskDate: '2025-12-21' });
+        const { result } = renderHook(() => useTasks(), { wrapper });
+
+        await act(async () => {
+            await result.current.onPopupClose(1, 'Call', '2025-12-21', 'Work', 0, 'NONE', 0, 1, '18:00:00', false, 0, false, null, null, null, 15);
+        });
+        expect(service.updateTaskFields).toHaveBeenLastCalledWith(1, expect.objectContaining({
+            assignedTime: '18:00:00', reminderMinutesBefore: '15',
+        }));
+
+        await act(async () => {
+            await result.current.onPopupClose(-1, 'Call', '2025-12-21', 'Work', 0, 'NONE', 0, 0, '18:00:00', false, 0, false, null, null, null, 15);
+        });
+        expect(service.addTask.mock.lastCall.slice(-2)).toEqual(['18:00:00', 15]);
+
+        await act(async () => {
+            await result.current.onPopupClose(-1, 'Call', '2025-12-21', 'Work', 0, 'NONE', 0, 0, null, false, 0, false, null, null, null, 15);
+        });
+        expect(service.addTask.mock.lastCall.slice(-2)).toEqual([null, null]);
     });
 });

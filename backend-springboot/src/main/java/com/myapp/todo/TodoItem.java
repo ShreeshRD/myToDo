@@ -54,6 +54,31 @@ public class TodoItem {
     private LocalDateTime createdAt;
     private LocalDateTime completedAt;
 
+    // Stable id shared with offline clients (Android), which create tasks before the server
+    // assigns an id. Unique through an index SyncBackfill creates.
+    private String uuid;
+    // Epoch millis of the last change on whichever client made it; decides last write wins
+    private Long updatedAt;
+    // Server time this row was last written. The pull cursor runs on this, not on updatedAt:
+    // an offline edit is pushed with an updatedAt older than cursors other clients hold.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private Long syncedAt;
+    // Minutes before assignedTime to notify; null means no reminder
+    private Integer reminderMinutesBefore;
+    // Wire-only flag for sync tombstones. Deletion itself is recorded in deletedAtMs.
+    @jakarta.persistence.Transient
+    private boolean deleted;
+
+    // Covers every entity write. Native SQL that changes synced fields must stamp these itself.
+    @jakarta.persistence.PrePersist
+    @jakarta.persistence.PreUpdate
+    void stampSync() {
+        long now = System.currentTimeMillis();
+        if (uuid == null) uuid = java.util.UUID.randomUUID().toString();
+        updatedAt = now;
+        syncedAt = now;
+    }
+
     public TodoItem() {
     }
 

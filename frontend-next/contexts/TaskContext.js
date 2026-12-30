@@ -5,7 +5,7 @@ import useTaskManagement from '../hooks/useTaskManagement';
 import { addTask, updateTaskFields, getSubtaskCounts } from "../service";
 import { timerChanged } from "../lib/inProgressTimer";
 import { useUI } from './UIContext';
-import { calculatePredecessor, calculatePredecessorUnfiltered } from '../lib/dragUtils';
+import { calculatePredecessorUnfiltered } from '../lib/dragUtils';
 
 const TaskContext = createContext();
 
@@ -76,6 +76,12 @@ export const TaskProvider = ({ children }) => {
         return acc;
     }, {});
 
+    // Unfiltered open tasks (project filters must not silence reminders)
+    const allOpenTasks = [
+        ...Object.values(taskManagement.taskDays).flat(),
+        ...(taskManagement.overdueTasks.overdue || []),
+    ].filter(task => !task.complete);
+
     const filteredOverdueTasks = {
         overdue: (taskManagement.overdueTasks.overdue || []).filter(isTaskVisible)
     };
@@ -130,7 +136,9 @@ export const TaskProvider = ({ children }) => {
     // If the open detail task is deleted, findTaskById returns null and the
     // drawer hides itself; detailTaskId is cleared the next time a task is opened.
 
-    const onPopupClose = async (taskID = -1, taskName = '', dateChoice, projectChoice = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, taskOrder = 0, assignedTime = null, inProgress = false, timeTaken = 0, longTerm = false, goalId = null, estimatedMinutes = null, skillId = null) => {
+    const onPopupClose = async (taskID = -1, taskName = '', dateChoice, projectChoice = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, taskOrder = 0, assignedTime = null, inProgress = false, timeTaken = 0, longTerm = false, goalId = null, estimatedMinutes = null, skillId = null, reminderMinutesBefore = null) => {
+        // A reminder needs a time; the backend stores both
+        const reminder = assignedTime ? reminderMinutesBefore : null;
         const isEditing = taskID !== -1 && taskID !== "-1" && taskID !== null && taskID !== undefined;
 
         if (taskName.trim() !== '') {
@@ -147,6 +155,7 @@ export const TaskProvider = ({ children }) => {
                         repeatDuration: String(repeatDuration),
                         dayOrder: String(taskOrder),
                         assignedTime: assignedTime || "null",
+                        reminderMinutesBefore: reminder == null ? "null" : String(reminder),
                         goalId: goalId == null ? "null" : String(goalId),
                         estimatedMinutes: estimatedMinutes == null ? "null" : String(estimatedMinutes),
                         skillId: skillId == null ? "null" : String(skillId),
@@ -161,16 +170,11 @@ export const TaskProvider = ({ children }) => {
             } else {
                 let task;
                 try {
-                    task = await addTask(taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, goalId, estimatedMinutes, skillId);
+                    task = await addTask(taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, goalId, estimatedMinutes, skillId, assignedTime, reminder);
                 } catch (err) {
                     console.error('addTask backend failed:', err);
                     window.alert('Could not create task. Please try again.');
                     return false;
-                }
-
-                if (assignedTime) {
-                    task.assignedTime = assignedTime;
-                    await taskManagement.updateBackend(task.id, "assignedTime", assignedTime);
                 }
 
                 if (inProgress) {
@@ -295,6 +299,7 @@ export const TaskProvider = ({ children }) => {
             taskDays: filteredTaskDays,
             completedTasks: filteredCompletedTasks,
             overdueTasks: filteredOverdueTasks,
+            allOpenTasks,
             showPopup,
             setShowPopup,
             popupDate,
