@@ -22,12 +22,22 @@ class TaskRepository(
 
     suspend fun find(uuid: String): TaskEntity? = dao.find(uuid)
 
-    /** Inserts a new task (uuid generated here) or updates an existing one. */
+    /**
+     * Inserts a new task (uuid generated here) or updates an existing one.
+     *
+     * [task] comes from the editor, which holds the row as it was when the sheet opened.
+     * Progress is not editable there, so it is taken from the stored row: a sync that
+     * landed in the meantime (task completed or timed on another device) is kept.
+     */
     suspend fun save(task: TaskEntity): TaskEntity {
         val existing = dao.find(task.uuid)
         val stored = task.copy(
             uuid = task.uuid.ifBlank { newUuid() },
             serverId = existing?.serverId ?: task.serverId,
+            complete = existing?.complete ?: task.complete,
+            inProgress = existing?.inProgress ?: task.inProgress,
+            timeTaken = if (existing != null) existing.timeTaken else task.timeTaken,
+            dayOrder = if (existing != null && existing.taskDate == task.taskDate) existing.dayOrder else task.dayOrder,
             reminderMinutesBefore = if (task.assignedTime == null) null else task.reminderMinutesBefore,
             updatedAt = nextStamp(existing),
             dirty = true,

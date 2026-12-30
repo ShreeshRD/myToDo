@@ -181,6 +181,31 @@ describe('useTaskManagement Hook', () => {
             expect(result.current.taskDays[today][0].category).toBe('NewProject');
         });
 
+        it('clears the time in local state when the backend is sent "null"', async () => {
+            mockGetTasks.mockResolvedValue({
+                itemsByDate: {
+                    [today]: [
+                        { id: 1, name: 'Timed', complete: false, taskDate: today, assignedTime: '09:00:00', reminderMinutesBefore: 10 },
+                    ]
+                }
+            });
+            mockUpdateField.mockResolvedValue({});
+
+            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
+
+            await waitFor(() => {
+                expect(result.current.taskDays[today]).toBeDefined();
+            });
+
+            await act(async () => {
+                await result.current.updateTask(1, 'assignedTime', 'null', today);
+            });
+
+            // The backend still gets the string; rows must not try to format it as a time
+            expect(mockUpdateField).toHaveBeenCalledWith(1, 'assignedTime', 'null');
+            expect(result.current.taskDays[today][0].assignedTime).toBeNull();
+        });
+
         it('should update overdue task correctly', async () => {
             const mockTasks = {
                 itemsByDate: {

@@ -47,17 +47,23 @@ class SettingsRepository(context: Context) : SyncCursorStore {
 
     suspend fun serverUrlNow(): String = serverUrl.first()
 
-    /** Changing servers restarts the pull from scratch; dirty rows are still pushed. */
-    suspend fun setServerUrl(url: String) {
+    /**
+     * Returns true when the URL actually changed. Call through SyncEngine.switchServer,
+     * which resets the sync state for the new server.
+     */
+    suspend fun setServerUrl(url: String): Boolean {
+        var changed = false
         store.edit {
             val trimmed = url.trim()
-            if (trimmed != it[Keys.serverUrl]) {
+            if (trimmed != it[Keys.serverUrl].orEmpty()) {
                 it[Keys.serverUrl] = trimmed
                 it[Keys.cursor] = 0L
                 it.remove(Keys.lastError)
+                changed = true
             }
             it[Keys.firstRunDone] = true
         }
+        return changed
     }
 
     suspend fun setFirstRunDone() = store.edit { it[Keys.firstRunDone] = true }

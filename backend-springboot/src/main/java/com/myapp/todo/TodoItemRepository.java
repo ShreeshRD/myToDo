@@ -10,5 +10,5 @@ public interface TodoItemRepository extends CrudRepository<TodoItem, Long> {
 
     Optional<TodoItem> findByUuid(String uuid);
 
-    List<TodoItem> findByUpdatedAtGreaterThan(Long since);
+    List<TodoItem> findBySyncedAtGreaterThan(Long since);
 }

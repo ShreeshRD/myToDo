@@ -65,7 +65,9 @@ public class TodoService {
         if (item.getUuid() == null) {
             item.setUuid(UUID.randomUUID().toString());
         }
-        item.setUpdatedAt(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        item.setUpdatedAt(now);
+        item.setSyncedAt(now);
         return repository.save(item);
     }
 
@@ -123,10 +125,12 @@ public class TodoService {
                     break;
                 case "complete":
                     item.setComplete(Boolean.parseBoolean(value));
-                    // Set assignedTime to current time when marking as complete
                     if (Boolean.parseBoolean(value)) {
-                        item.setAssignedTime(
+                        // assignedTime becomes the completion time; the scheduled time is kept aside
+                        item.stampCompletion(
                                 java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Kolkata")).toLocalTime());
+                    } else if (wasComplete) {
+                        item.restoreScheduledTime();
                     }
                     break;
                 case "priority":
@@ -140,6 +144,7 @@ public class TodoService {
                     break;
                 case "assignedTime":
                     item.setAssignedTime(value.equals("null") ? null : java.time.LocalTime.parse(value));
+                    item.clearCompletionStamp();
                     break;
                 case "inProgress":
                     item.setInProgress(Boolean.parseBoolean(value));
@@ -197,7 +202,11 @@ public class TodoService {
         item.setRepeatDuration(repeatDuration != null ? repeatDuration : 0);
         item.setPriority(priority != null ? priority : 0);
         item.setLongTerm(longTerm != null ? longTerm : false);
-        item.setAssignedTime(assignedTime);
+        if (!Objects.equals(item.getAssignedTime(), assignedTime)) {
+            // The dialog sends back the time it was shown; only a real change replaces a completion time
+            item.setAssignedTime(assignedTime);
+            item.clearCompletionStamp();
+        }
         item.setReminderMinutesBefore(reminderMinutesBefore);
 
         TodoItem saved = touch(item);

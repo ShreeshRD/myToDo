@@ -2,6 +2,7 @@ package com.myapp.todo;
 
 import com.myapp.todo.dto.SyncResponse;
 import java.time.LocalTime;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -13,7 +14,9 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Offline-client sync: clients pull changes since a cursor and push full task
- * snapshots. Conflicts resolve per task by last write wins on {@code updatedAt}.
+ * snapshots. Conflicts resolve per task by last write wins on {@code updatedAt},
+ * the client's edit time; the pull cursor runs on {@code syncedAt}, the server's
+ * write time, so a late push of an old edit still reaches every other client.
  */
 @Service
 public class SyncService {
@@ -29,7 +32,7 @@ public class SyncService {
     public SyncResponse changesSince(long since) {
         // Cursor is taken before the query so a write racing the read is re-sent next pull
         long serverTime = System.currentTimeMillis();
-        return new SyncResponse(serverTime, repository.findByUpdatedAtGreaterThan(since));
+        return new SyncResponse(serverTime, repository.findBySyncedAtGreaterThan(since));
     }
 
     /**
@@ -49,7 +52,12 @@ public class SyncService {
             }
             Optional<TodoItem> existing = repository.findByUuid(in.getUuid());
             if (existing.isEmpty()) {
-                result.add(insert(in, serverTime));
+                TodoItem inserted = insert(in, serverTime);
+                result.add(inserted);
+                // Created and completed offline: the update path below never sees the transition
+                if (inserted.isComplete() && !inserted.isDeleted()) {
+                    addNextOccurrence(inserted, inserted.getAssignedTime(), result);
+                }
                 continue;
             }
             TodoItem stored = existing.get();
@@ -63,18 +71,38 @@ public class SyncService {
             boolean wasComplete = stored.isComplete();
             LocalTime scheduledTime = stored.getAssignedTime();
             copyFields(in, stored);
+            if (!sameWireTime(scheduledTime, stored.getAssignedTime())) {
+                // The client chose a time itself
+                stored.clearCompletionStamp();
+            } else if (wasComplete && !stored.isComplete()) {
+                // Un-ticked on a client that still held the completion time the web stamped
+                stored.restoreScheduledTime();
+            }
             stored.setUpdatedAt(incomingAt);
+            stored.setSyncedAt(serverTime);
             TodoItem saved = repository.save(stored);
             result.add(saved);
             if (!wasComplete && saved.isComplete() && !saved.isDeleted()) {
-                TodoItem next = todoService.createNextOccurrence(saved, scheduledTime);
-                if (next != null) {
-                    result.add(next);
-                }
+                addNextOccurrence(saved, scheduledTime, result);
             }
         }
         logger.info("Sync push applied {} items", incoming.size());
         return new SyncResponse(serverTime, result);
+    }
+
+    private void addNextOccurrence(TodoItem completed, LocalTime scheduledTime, List<TodoItem> result) {
+        TodoItem next = todoService.createNextOccurrence(completed, scheduledTime);
+        if (next != null) {
+            result.add(next);
+        }
+    }
+
+    /** Clients only ever see times to the second, so a stored time with a fraction still matches. */
+    private static boolean sameWireTime(LocalTime a, LocalTime b) {
+        if (a == null || b == null) {
+            return a == b;
+        }
+        return a.truncatedTo(ChronoUnit.SECONDS).equals(b.truncatedTo(ChronoUnit.SECONDS));
     }
 
     private TodoItem insert(TodoItem in, long serverTime) {
@@ -85,6 +113,7 @@ public class SyncService {
             item.setDayOrder(repository.findByTaskDate(item.getTaskDate()).size() + 1);
         }
         item.setUpdatedAt(in.getUpdatedAt() == null ? serverTime : in.getUpdatedAt());
+        item.setSyncedAt(serverTime);
         return repository.save(item);
     }
 

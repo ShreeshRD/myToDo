@@ -114,7 +114,7 @@ The debug build is signed with the SDK's debug key. Installing a build made on a
 Notes:
 - **Cleartext HTTP is allowed** (`res/xml/network_security_config.xml`) because a home server usually has no TLS. HTTPS works too.
 - **CORS does not apply** to native apps, so `app.cors.allowed-origin-patterns` needs no change.
-- **Changing the URL** resets the pull cursor, so everything is fetched again. Unsynced local changes are still pushed.
+- **Changing the URL** resets the pull cursor, so everything is fetched again, and queues every local task for push, so the new server receives the tasks already on the phone.
 - **Leave the URL empty** for local-only mode.
 
 ## Code map (`app/src/main/java/com/myapp/todo/`)

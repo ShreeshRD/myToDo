@@ -22,6 +22,9 @@ interface TaskDao {
     @Upsert
     suspend fun upsert(task: TaskEntity)
 
+    @Query("UPDATE tasks SET dirty = 1")
+    suspend fun markAllDirty()
+
     @Query("DELETE FROM tasks WHERE uuid = :uuid")
     suspend fun delete(uuid: String)
 

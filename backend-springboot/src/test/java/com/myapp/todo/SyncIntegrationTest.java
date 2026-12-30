@@ -142,6 +142,88 @@ class SyncIntegrationTest {
     }
 
     @Test
+    void latePushOfAnOlderEditStillReachesOtherClients() throws InterruptedException {
+        // Another client pulled after the edit was made but before it was pushed
+        long cursor = changes(0).getServerTime();
+        Thread.sleep(5);
+        long editedAt = cursor - 60_000;
+        String uuid = UUID.randomUUID().toString();
+        push(snapshot(uuid, "Edited offline an hour ago", editedAt));
+
+        List<TodoItem> pulled = changes(cursor).getItems();
+        assertThat(pulled).extracting(TodoItem::getUuid).containsExactly(uuid);
+        // Last write wins still compares the client's edit time
+        assertThat(pulled.get(0).getUpdatedAt()).isEqualTo(editedAt);
+    }
+
+    @Test
+    void recurringTaskCreatedAndCompletedOfflineGetsNextOccurrence() {
+        TodoItem task = snapshot(UUID.randomUUID().toString(), "Water plants", 1000);
+        task.setRepeatType(TodoItem.RepeatPattern.EVERY_X_DAYS);
+        task.setRepeatDuration(2);
+        task.setComplete(true);
+
+        SyncResponse result = push(task);
+
+        assertThat(result.getItems()).hasSize(2);
+        TodoItem next = result.getItems().get(1);
+        assertThat(next.getTaskDate()).isEqualTo(LocalDate.of(2026, 10, 3));
+        assertThat(next.isComplete()).isFalse();
+        // A retried push must not create it again
+        assertThat(push(task).getItems()).hasSize(1);
+    }
+
+    @Test
+    void untickingRestoresTheScheduledTime() {
+        TodoOperationResult added = restTemplate.postForObject(
+                UriComponentsBuilder.fromUriString(baseUrl + "/add")
+                        .queryParam("name", "Call bank").queryParam("category", "Home")
+                        .queryParam("taskDate", "2026-10-01").queryParam("assignedTime", "18:00:00")
+                        .queryParam("reminderMinutesBefore", 0).build().toUri(),
+                null, TodoOperationResult.class);
+        long id = added.getItem().getId();
+
+        setComplete(id, true);
+        TodoItem unticked = setComplete(id, false).getItem();
+
+        assertThat(unticked.isComplete()).isFalse();
+        assertThat(unticked.getAssignedTime()).hasToString("18:00");
+    }
+
+    @Test
+    void untickingOnASyncClientRestoresTheScheduledTime() {
+        String uuid = UUID.randomUUID().toString();
+        TodoItem task = snapshot(uuid, "Call bank", 1000);
+        task.setAssignedTime(java.time.LocalTime.of(18, 0));
+        long id = push(task).getItems().get(0).getId();
+
+        // Completed on the web; the phone pulls the completion time and un-ticks with it
+        TodoItem completed = setComplete(id, true).getItem();
+        completed.setComplete(false);
+        completed.setUpdatedAt(completed.getUpdatedAt() + 1);
+        TodoItem unticked = push(completed).getItems().get(0);
+
+        assertThat(unticked.getAssignedTime()).hasToString("18:00");
+    }
+
+    @Test
+    void uuidIsUnique() {
+        String uuid = UUID.randomUUID().toString();
+        repository.save(snapshot(uuid, "first", 1000));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.dao.DataIntegrityViolationException.class,
+                () -> repository.save(snapshot(uuid, "second", 1000)));
+    }
+
+    private TodoOperationResult setComplete(long id, boolean complete) {
+        return restTemplate.postForObject(
+                UriComponentsBuilder.fromUriString(baseUrl + "/update")
+                        .queryParam("id", id).queryParam("field", "complete")
+                        .queryParam("value", complete).build().toUri(),
+                null, TodoOperationResult.class);
+    }
+
+    @Test
     void webEditKeepsIdentityAndReachesSyncClients() {
         TodoOperationResult added = restTemplate.postForObject(
                 UriComponentsBuilder.fromUriString(baseUrl + "/add")

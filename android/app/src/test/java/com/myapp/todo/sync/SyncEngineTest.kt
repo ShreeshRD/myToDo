@@ -88,6 +88,33 @@ class SyncEngineTest {
     }
 
     @Test
+    fun switchingServerQueuesEveryRowAndRestartsThePull() = runBlocking {
+        store.upsert(local("synced", 100, dirty = false))
+        store.cursorValue = 555
+
+        engine.switchServer { false } // same URL saved again
+        assertFalse(store.rows["synced"]!!.dirty)
+        assertEquals(555L, store.cursorValue)
+
+        engine.switchServer { true }
+        server.enqueue(respond(1_000, dto("synced", 100, id = 3)))
+        server.enqueue(respond(1_001))
+        engine.syncCurrent { remote }
+
+        // The new server receives the task it never had, and is pulled from the start
+        val pushed = Json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["items"]!!.jsonArray
+        assertEquals("synced", pushed.single().jsonObject["uuid"]!!.jsonPrimitive.content)
+        assertEquals("/todo/sync/changes?since=0", server.takeRequest().path)
+        assertFalse(store.rows["synced"]!!.dirty)
+    }
+
+    @Test
+    fun noServerConfiguredSkipsTheRound() = runBlocking {
+        assertNull(engine.syncCurrent { null })
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
     fun nothingDirtySkipsPushAndUsesStoredCursor() = runBlocking {
         store.cursorValue = 555
         server.enqueue(respond(600))

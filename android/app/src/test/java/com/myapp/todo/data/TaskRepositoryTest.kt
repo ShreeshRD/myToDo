@@ -22,6 +22,7 @@ class TaskRepositoryTest {
         override suspend fun find(uuid: String) = rows[uuid]
         override suspend fun upsert(task: TaskEntity) { rows[task.uuid] = task }
         override suspend fun delete(uuid: String) { rows.remove(uuid) }
+        override suspend fun markAllDirty() { rows.replaceAll { _, row -> row.copy(dirty = true) } }
         override fun observeCategories(): Flow<List<String>> = flowOf(emptyList())
     }
 
@@ -60,6 +61,24 @@ class TaskRepositoryTest {
 
         scope.advanceUntilIdle()
         assertEquals(4, changes)
+    }
+
+    @Test
+    fun savingAStaleEditorSnapshotKeepsProgressSyncedMeanwhile() = runTest {
+        val dao = FakeDao()
+        val repo = TaskRepository(dao, TestScope(StandardTestDispatcher(testScheduler)), clock = { 9_000L })
+        val opened = TaskEntity(uuid = "a", name = "Report", taskDate = "2026-09-29", dayOrder = 2, updatedAt = 1_000)
+        dao.rows["a"] = opened
+        // A sync lands while the editor is open: completed on the web with time logged
+        dao.rows["a"] = opened.copy(complete = true, timeTaken = 1_500_000, dayOrder = 1, updatedAt = 2_000)
+
+        val saved = repo.save(opened.copy(name = "Quarterly report"))
+
+        assertEquals("Quarterly report", saved.name)
+        assertTrue(saved.complete)
+        assertEquals(1_500_000L, saved.timeTaken)
+        assertEquals(1, saved.dayOrder)
+        assertTrue(saved.dirty)
     }
 
     @Test

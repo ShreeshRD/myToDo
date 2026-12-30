@@ -17,10 +17,10 @@ All files under `backend-springboot/`.
 - REST endpoints serve the frontend via JSON
 - Cross-origin requests from frontend are configured in `WebConfig`; allowed origins come from `app.cors.allowed-origin-patterns` (env `APP_CORS_ALLOWED_ORIGIN_PATTERNS`), default `http://localhost:*,http://127.0.0.1:*`
 - Recurrence is server-side: completing a recurring task (`/todo/update complete=true` or a sync push) creates the next occurrence via `RecurrenceCalculator` + `TodoService.createNextOccurrence`, returned as `nextItem`; clients must not create occurrences themselves
-- Every write goes through `TodoService.touch` (or `SyncService`), which stamps `uuid` and `updatedAt`; deletes are soft (`deleted=true` tombstone) and every read path filters tombstones except `/todo/sync/changes`
+- Every write goes through `TodoService.touch` (or `SyncService`), which stamps `uuid`, `updatedAt` and `syncedAt` (server write time, the pull cursor; not in the JSON); deletes are soft (`deleted=true` tombstone) and every read path filters tombstones except `/todo/sync/changes`
 - `repeatType` is stored as an enum ordinal: never reorder `RepeatPattern` constants, only append
-- `uuid` is not a UNIQUE column (SQLite cannot add one to an existing table); uniqueness is kept by the services
-- `SyncBackfill` gives pre-sync rows a `uuid`/`updatedAt` at startup
+- `uuid` is unique through an index, not a UNIQUE column (SQLite cannot add one to an existing table)
+- `SyncBackfill` gives pre-sync rows a `uuid`/`updatedAt`/`syncedAt` at startup and creates the unique index on `uuid`
 
 ## Work Guidance
 

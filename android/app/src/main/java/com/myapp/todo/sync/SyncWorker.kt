@@ -19,12 +19,13 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
 
     override suspend fun doWork(): Result {
         val container = (applicationContext as TodoApp).container
-        val url = container.settings.serverUrlNow()
-        if (url.isBlank()) return Result.success() // local-only mode
-
         val now = System.currentTimeMillis()
         return try {
-            container.syncEngine.sync(container.remoteFor(url))
+            // The URL is read under the engine's lock: see SyncEngine.syncCurrent
+            val result = container.syncEngine.syncCurrent {
+                container.settings.serverUrlNow().takeIf { it.isNotBlank() }?.let(container::remoteFor)
+            }
+            if (result == null) return Result.success() // local-only mode
             container.settings.recordSyncSuccess(System.currentTimeMillis())
             container.rescheduleReminders()
             Result.success()

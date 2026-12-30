@@ -188,10 +188,13 @@ const useTaskManagement = () => {
             }
         } else {
             // For non-complete field updates, update task across overdue and taskDays
+            // The backend takes the string "null" to clear these; local state holds a real null
+            const clears = (field === "assignedTime" || field === "reminderMinutesBefore") && value === "null";
+            const stateValue = clears ? null : value;
             if (isOverdue) {
                 const updatedOverdue = { ...overdueTasks };
                 updatedOverdue.overdue = (updatedOverdue.overdue || []).map(task =>
-                    task.id.toString() === targetId ? { ...task, [field]: value } : task
+                    task.id.toString() === targetId ? { ...task, [field]: stateValue } : task
                 );
                 updatedOverdue.overdue = sortTasks(updatedOverdue.overdue);
                 setOverdueTasks(updatedOverdue);
@@ -200,7 +203,7 @@ const useTaskManagement = () => {
             const updatedTaskDays = { ...taskDays };
             for (const d in updatedTaskDays) {
                 updatedTaskDays[d] = updatedTaskDays[d].map((task) =>
-                    task.id.toString() === targetId ? { ...task, [field]: value } : task
+                    task.id.toString() === targetId ? { ...task, [field]: stateValue } : task
                 );
             }
             setTaskDays(updatedTaskDays);

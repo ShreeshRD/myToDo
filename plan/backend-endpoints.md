@@ -106,11 +106,11 @@ This document inventory details all REST API controllers and endpoints available
 - **Purpose**: Offline-first clients (the Android app). Tasks are keyed by `uuid`; conflicts resolve per task by last write wins on `updatedAt` (epoch ms).
 
 #### `GET /todo/sync/changes?since=<epochMs>`
-* **Response**: `SyncResponse` `{ serverTime, items: TodoItem[] }` — every task (including `deleted=true` tombstones) with `updatedAt > since`. Clients store `serverTime` and send it as the next `since`.
+* **Response**: `SyncResponse` `{ serverTime, items: TodoItem[] }` — every task (including `deleted=true` tombstones) the server wrote after `since`. This runs on the server's own write time, not `updatedAt`, so an old offline edit pushed late still reaches every other client. Clients store `serverTime` and send it as the next `since`.
 * **Side Effects**: Read-only.
 
 #### `POST /todo/sync/push`
 * **Request Body** (JSON): `SyncPushRequest` `{ items: TodoItem[] }` — full snapshots with `uuid` and client `updatedAt`; `id` is ignored.
-* **Behaviour**: unknown `uuid` → inserted (server assigns `id`, and `dayOrder` if missing); known `uuid` → applied only when the incoming `updatedAt` is newer. Completing a recurring task creates its next occurrence exactly as `/todo/update` does.
+* **Behaviour**: unknown `uuid` → inserted (server assigns `id`, and `dayOrder` if missing); known `uuid` → applied only when the incoming `updatedAt` is newer. Completing a recurring task creates its next occurrence exactly as `/todo/update` does, including a task that arrives already completed on its first push.
 * **Response**: `SyncResponse` — the stored version of each pushed task, followed by any next occurrences created.
 

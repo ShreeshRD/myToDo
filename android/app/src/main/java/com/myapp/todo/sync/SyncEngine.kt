@@ -28,6 +28,26 @@ class SyncEngine(
 
     suspend fun sync(remote: SyncRemote): SyncResult = mutex.withLock { syncLocked(remote) }
 
+    /**
+     * Like [sync], but picks the server once the lock is held, so a round that was waiting
+     * while the user changed servers runs against the new one. Null from [currentRemote]
+     * (no server configured) skips the round.
+     */
+    suspend fun syncCurrent(currentRemote: suspend () -> SyncRemote?): SyncResult? =
+        mutex.withLock { currentRemote()?.let { syncLocked(it) } }
+
+    /**
+     * Runs [change] (which stores the new server URL and reports whether it differs) with no
+     * round in flight. For a different server, every local row is queued for push, since
+     * that server has none of them, and the pull starts from the beginning.
+     */
+    suspend fun switchServer(change: suspend () -> Boolean) = mutex.withLock {
+        if (change()) {
+            store.markAllDirty()
+            cursorStore.setCursor(0L)
+        }
+    }
+
     private suspend fun syncLocked(remote: SyncRemote): SyncResult {
         val dirty = store.dirty()
         if (dirty.isNotEmpty()) {

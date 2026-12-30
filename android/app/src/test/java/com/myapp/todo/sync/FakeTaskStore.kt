@@ -10,6 +10,7 @@ class FakeTaskStore : LocalTaskStore, SyncCursorStore {
     override suspend fun find(uuid: String) = rows[uuid]
     override suspend fun upsert(task: TaskEntity) { rows[task.uuid] = task }
     override suspend fun delete(uuid: String) { rows.remove(uuid) }
+    override suspend fun markAllDirty() { rows.replaceAll { _, row -> row.copy(dirty = true) } }
     override suspend fun transaction(block: suspend () -> Unit) = block()
     override suspend fun cursor() = cursorValue
     override suspend fun setCursor(value: Long) { cursorValue = value }

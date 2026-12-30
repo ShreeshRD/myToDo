@@ -10,6 +10,7 @@ interface LocalTaskStore {
     suspend fun find(uuid: String): TaskEntity?
     suspend fun upsert(task: TaskEntity)
     suspend fun delete(uuid: String)
+    suspend fun markAllDirty()
     suspend fun transaction(block: suspend () -> Unit)
 }
 
@@ -24,5 +25,6 @@ class RoomTaskStore(private val db: AppDatabase) : LocalTaskStore {
     override suspend fun find(uuid: String) = dao.find(uuid)
     override suspend fun upsert(task: TaskEntity) = dao.upsert(task)
     override suspend fun delete(uuid: String) = dao.delete(uuid)
+    override suspend fun markAllDirty() = dao.markAllDirty()
     override suspend fun transaction(block: suspend () -> Unit) = db.withTransaction { block() }
 }

@@ -25,7 +25,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun saveServerUrl(url: String) = viewModelScope.launch {
-        settings.setServerUrl(url)
+        container.syncEngine.switchServer { settings.setServerUrl(url) }
         container.syncScheduler.requestSync()
     }
 
