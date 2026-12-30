@@ -99,7 +99,7 @@ export const useScratchpadOperations = (blocks, setBlocks, setSelectedBlockIds, 
             ...b,
             isFocused: true,
             focusTrigger: Date.now(),
-            cursorAtEnd: options.cursorAtEnd
+            cursorAtStart: false, cursorAtEnd: options.cursorAtEnd
         }), prev));
     }, [setBlocks, modifyBlocks]);
 
@@ -107,7 +107,7 @@ export const useScratchpadOperations = (blocks, setBlocks, setSelectedBlockIds, 
         setBlocks(prev => modifyBlocks(id, (b) => ({
             ...b,
             type,
-            content: newContent !== null ? newContent : '',
+            content: newContent !== null ? newContent : '', html: undefined,
         }), prev));
     }, [setBlocks, modifyBlocks]);
 
@@ -122,7 +122,7 @@ export const useScratchpadOperations = (blocks, setBlocks, setSelectedBlockIds, 
     }, [convertToType]);
 
     const updateBlock = useCallback((id, updates) => {
-        if (updates.content !== undefined) {
+        if (updates.content !== undefined && !Object.hasOwn(updates, 'isFocused')) {
             const text = updates.content;
             const commandTriggered = handleSlashCommandInput(text, id);
             if (commandTriggered) return true;
@@ -131,11 +131,13 @@ export const useScratchpadOperations = (blocks, setBlocks, setSelectedBlockIds, 
         return false;
     }, [setBlocks, modifyBlocks, handleSlashCommandInput]);
 
-    const addBlock = useCallback((afterId, type = 'p') => {
+    const addBlock = useCallback((afterId, type = 'p', tail = {}, before = false) => {
         const newBlock = {
             id: Date.now().toString(),
             type: type,
             content: '',
+            ...tail,
+            cursorAtStart: true,
             children: [],
             isFocused: true,
             checked: false,
@@ -149,12 +151,14 @@ export const useScratchpadOperations = (blocks, setBlocks, setSelectedBlockIds, 
                     const b = list[i];
                     res.push({ ...b, isFocused: false });
                     if (b.id === afterId) {
-                        if (b.type === 'toggle' && b.isOpen) {
+                        if (before) {
+                            res.splice(res.length - 1, 0, newBlock);
+                        } else if (b.type === 'toggle' && b.isOpen) {
                             res[res.length - 1].children = [newBlock, ...b.children];
                         } else {
                             res.push(newBlock);
                         }
-                    } else if (b.children.length > 0) {
+                    } else if (b.children?.length > 0) {
                         res[res.length - 1].children = deepInsert(b.children);
                     }
                 }

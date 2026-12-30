@@ -30,12 +30,19 @@ class SyncIntegrationTest {
     @Autowired
     private TodoItemRepository repository;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Autowired
+    private RecycleBinService recycleBin;
+
     private String baseUrl;
 
     @BeforeEach
     void setUp() {
         baseUrl = "http://127.0.0.1:" + port + "/todo";
-        repository.deleteAll();
+        jdbc.update("delete from todo_item"); // includes the recycle bin
+        jdbc.update("delete from sync_tombstone");
     }
 
     private TodoItem snapshot(String uuid, String name, long updatedAt) {
@@ -137,8 +144,8 @@ class SyncIntegrationTest {
                         .queryParam("value", "true").build().toUri(),
                 null, TodoOperationResult.class);
 
-        assertThat(done.getNextItem()).isNotNull();
-        assertThat(done.getNextItem().getTaskDate()).isEqualTo(LocalDate.of(2026, 10, 8));
+        assertThat(done.getNextTask()).isNotNull();
+        assertThat(done.getNextTask().getTaskDate()).isEqualTo(LocalDate.of(2026, 10, 8));
     }
 
     @Test
@@ -234,12 +241,10 @@ class SyncIntegrationTest {
         long cursor = changes(0).getServerTime();
 
         TodoOperationResult edited = restTemplate.postForObject(
-                UriComponentsBuilder.fromUriString(baseUrl + "/edit")
-                        .queryParam("id", original.getId()).queryParam("name", "Final")
-                        .queryParam("category", "Home").queryParam("taskDate", "2026-10-02")
-                        .queryParam("priority", 2).queryParam("assignedTime", "18:30:00")
-                        .queryParam("reminderMinutesBefore", 15).build().toUri(),
-                null, TodoOperationResult.class);
+                baseUrl + "/patch/" + original.getId(),
+                java.util.Map.of("taskName", "Final", "category", "Home", "taskDate", "2026-10-02",
+                        "priority", "2", "assignedTime", "18:30:00", "reminderMinutesBefore", "15"),
+                TodoOperationResult.class);
 
         assertThat(edited.getItem().getId()).isEqualTo(original.getId());
         assertThat(edited.getItem().getUuid()).isEqualTo(original.getUuid());
@@ -253,6 +258,102 @@ class SyncIntegrationTest {
         assertThat(synced.getName()).isEqualTo("Final");
         assertThat(synced.getTaskDate()).isEqualTo(LocalDate.of(2026, 10, 2));
         assertThat(synced.getReminderMinutesBefore()).isEqualTo(15);
+    }
+
+    @Test
+    void purgedTaskStillReachesClientsThatWereOffline() {
+        String uuid = UUID.randomUUID().toString();
+        long id = push(snapshot(uuid, "Old", 1000)).getItems().get(0).getId();
+        long cursor = changes(0).getServerTime() - 1;
+        restTemplate.delete(baseUrl + "/delete/" + id);
+        jdbc.update("update todo_item set deleted_at_ms = 1 where id = ?", id);
+        recycleBin.purgeExpired();
+
+        assertThat(jdbc.queryForObject("select count(*) from todo_item", Integer.class)).isZero();
+        List<TodoItem> items = changes(cursor).getItems();
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).getUuid()).isEqualTo(uuid);
+        assertThat(items.get(0).isDeleted()).isTrue();
+    }
+
+    @Test
+    void deletingOnThePhoneUsesTheRecycleBinAndUndoRestoresIt() {
+        String uuid = UUID.randomUUID().toString();
+        TodoItem task = snapshot(uuid, "Oops", 1000);
+        long id = push(task).getItems().get(0).getId();
+        assertThat(repository.findById(id)).isPresent();
+
+        long later = System.currentTimeMillis() + 1000;
+        task.setDeleted(true);
+        task.setUpdatedAt(later);
+        assertThat(push(task).getItems().get(0).isDeleted()).isTrue();
+        assertThat(recycleBin.list()).extracting(RecycleBinService.Entry::id).containsExactly(id);
+
+        // A stale edit from another device does not bring it back; the undo does
+        assertThat(push(snapshot(uuid, "stale", 2000)).getItems().get(0).isDeleted()).isTrue();
+        task.setDeleted(false);
+        task.setUpdatedAt(later + 1);
+        TodoItem restored = push(task).getItems().get(0);
+        assertThat(restored.getId()).isEqualTo(id);
+        assertThat(restored.isDeleted()).isFalse();
+        assertThat(recycleBin.list()).isEmpty();
+    }
+
+    @Test
+    void restoringFromTheRecycleBinReachesSyncClients() throws InterruptedException {
+        String uuid = UUID.randomUUID().toString();
+        long id = push(snapshot(uuid, "Back again", 1000)).getItems().get(0).getId();
+        restTemplate.delete(baseUrl + "/delete/" + id);
+        long cursor = changes(0).getServerTime();
+        Thread.sleep(5);
+        recycleBin.restore(id, recycleBin.list().get(0).deletedAt());
+
+        List<TodoItem> items = changes(cursor).getItems();
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).isDeleted()).isFalse();
+    }
+
+    @Test
+    void phoneCannotOverwriteTrackedTime() {
+        String uuid = UUID.randomUUID().toString();
+        TodoItem task = snapshot(uuid, "Report", 1000);
+        long id = push(task).getItems().get(0).getId();
+        TodoItem stored = repository.findById(id).orElseThrow();
+        stored.setTimeTaken(1_500_000L);
+        repository.save(stored);
+
+        task.setName("Report v2");
+        task.setUpdatedAt(System.currentTimeMillis() + 1000);
+        TodoItem saved = push(task).getItems().get(0);
+        assertThat(saved.getName()).isEqualTo("Report v2");
+        assertThat(saved.getTimeTaken()).isEqualTo(1_500_000L);
+    }
+
+    @Test
+    void nextOccurrenceKeepsTimeAndReminder() {
+        TodoItem task = snapshot(UUID.randomUUID().toString(), "Standup", 1000);
+        task.setRepeatType(TodoItem.RepeatPattern.EVERY_X_DAYS);
+        task.setRepeatDuration(1);
+        task.setAssignedTime(java.time.LocalTime.of(9, 30));
+        task.setReminderMinutesBefore(15);
+        task.setComplete(true);
+
+        TodoItem next = push(task).getItems().get(1);
+        assertThat(next.getAssignedTime()).hasToString("09:30");
+        assertThat(next.getReminderMinutesBefore()).isEqualTo(15);
+    }
+
+    @Test
+    void overlappingPushesOfANewTaskAllSucceedAndStoreItOnce() {
+        String uuid = UUID.randomUUID().toString();
+        SyncPushRequest request = new SyncPushRequest();
+        request.setItems(List.of(snapshot(uuid, "Retried", 1000)));
+        var statuses = java.util.stream.IntStream.range(0, 6)
+                .mapToObj(i -> java.util.concurrent.CompletableFuture.supplyAsync(() -> restTemplate
+                        .postForEntity(baseUrl + "/sync/push", request, String.class).getStatusCode().value()))
+                .toList().stream().map(java.util.concurrent.CompletableFuture::join).toList();
+        assertThat(statuses).containsOnly(200);
+        assertThat(changes(0).getItems()).hasSize(1);
     }
 
     @Test

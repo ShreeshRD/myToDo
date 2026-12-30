@@ -9,7 +9,7 @@ import { projectColor } from '../lib/projectColors';
 import styles from './Search.module.css';
 
 function Search() {
-    const { taskDays, completedTasks, overdueTasks, callPopup } = useTasks();
+    const { taskDays, completedTasks, overdueTasks, openDetail } = useTasks();
     const [query, setQuery] = useState('');
     const [activeFilter, setActiveFilter] = useState('All');
     const [page, setPage] = useState(1);
@@ -86,7 +86,7 @@ function Search() {
     const isOverdue = (task) => !task.complete && dayjs(task.taskDate).isBefore(dayjs(), 'day');
 
     const handleTaskClick = (task) => {
-        callPopup(task.taskDate, task);
+        openDetail(task);
     };
 
     const handleRowKeyDown = (event, task) => {

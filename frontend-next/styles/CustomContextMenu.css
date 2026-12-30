@@ -43,3 +43,14 @@
 [data-theme="glass"] .custom-context-menu {
     background: rgba(26, 26, 56, 0.94);
 }
+
+.custom-context-menu { max-height: calc(100vh - 10px); overflow-y: auto; }
+.custom-context-menu .copy-task {
+    display: block;
+    width: 100%;
+    border: 0;
+    background-color: transparent;
+    font-family: inherit;
+    text-align: left;
+}
+.custom-context-menu .copy-task:hover { background-color: #8596d52b; }

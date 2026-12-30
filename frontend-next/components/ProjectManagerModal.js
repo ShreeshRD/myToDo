@@ -4,14 +4,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteIcon from '@mui/icons-material/Delete';
 import DragIndicatorIcon from '@mui/icons-material/DragIndicator';
-import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { projectColor } from '../lib/projectColors';
+import EditIcon from '@mui/icons-material/EditOutlined';
 import '../styles/projectManagerModal.scss';
 
 const ProjectManagerModal = ({
     isOpen,
     onClose,
     projects,
+    onRename,
     onReorder,
     onDelete,
     theme
@@ -20,6 +21,10 @@ const ProjectManagerModal = ({
     const [deleteConfirm, setDeleteConfirm] = useState(null);
     const [deleteIncomplete, setDeleteIncomplete] = useState(false);
     const [draggedIndex, setDraggedIndex] = useState(null);
+    const [editing, setEditing] = useState(null);
+    const [draft, setDraft] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
     const modalRef = useRef(null);
 
     useEffect(() => {
@@ -30,7 +35,10 @@ const ProjectManagerModal = ({
     useEffect(() => {
         const handleClickOutside = (e) => {
             if (modalRef.current && !modalRef.current.contains(e.target)) {
-                if (deleteConfirm) {
+                if (saving) return;
+                if (editing !== null) {
+                    setEditing(null);
+                } else if (deleteConfirm) {
                     setDeleteConfirm(null);
                     setDeleteIncomplete(false);
                 } else {
@@ -41,7 +49,10 @@ const ProjectManagerModal = ({
 
         const handleEscape = (e) => {
             if (e.key === 'Escape') {
-                if (deleteConfirm) {
+                if (saving) return;
+                if (editing !== null) {
+                    setEditing(null);
+                } else if (deleteConfirm) {
                     setDeleteConfirm(null);
                     setDeleteIncomplete(false);
                 } else {
@@ -59,7 +70,7 @@ const ProjectManagerModal = ({
             document.removeEventListener('mousedown', handleClickOutside);
             document.removeEventListener('keydown', handleEscape);
         };
-    }, [isOpen, onClose, deleteConfirm]);
+    }, [isOpen, onClose, deleteConfirm, editing, saving]);
 
     if (!isOpen) return null;
 
@@ -103,12 +114,41 @@ const ProjectManagerModal = ({
         setDeleteIncomplete(false);
     };
 
+    const submitRename = async (event) => {
+        event.preventDefault();
+        const name = draft.trim();
+        if (!name || saving) return;
+        if (name === editing) return setEditing(null);
+        if (name === 'None' || projects.includes(name)) return setError('Choose a different project name.');
+        setSaving(true);
+        try {
+            await onRename(editing, name);
+            setEditing(null);
+        } catch {
+            setError('Could not rename this project. Please try again.');
+        } finally {
+            setSaving(false);
+        }
+    };
+
     return (
         <div className={`pm-overlay ${theme}`}>
-            <div className="pm-modal" ref={modalRef} role="dialog" aria-modal="true" aria-labelledby="pm-title">
+            <div className="pm-modal" ref={modalRef} role="dialog" aria-modal="true" aria-label="Manage projects">
+                {editing !== null ? (
+                    <form className="pm-confirm-popup" onSubmit={submitRename}>
+                        <h3>Rename project</h3>
+                        <input className="pm-input" aria-label="Project name" autoFocus onFocus={e => e.target.select()}
+                            value={draft} disabled={saving} onChange={e => { setDraft(e.target.value); setError(''); }} />
+                        {error && <p role="alert">{error}</p>}
+                        <div className="pm-confirm-actions">
+                            <button type="button" className="pm-btn pm-btn-cancel" disabled={saving} onClick={() => setEditing(null)}>Cancel</button>
+                            <button className="pm-btn pm-save" disabled={saving || !draft.trim()}>Save</button>
+                        </div>
+                    </form>
+                ) : !deleteConfirm ? <>
                 <div className="pm-header">
-                    <h2 id="pm-title">Manage Projects</h2>
-                    <button className="pm-close-btn" onClick={onClose} aria-label="Close" title="Close">
+                    <h2>Manage Projects</h2>
+                    <button aria-label="Close" className="pm-close-btn" onClick={onClose}>
                         <CloseIcon />
                     </button>
                 </div>
@@ -132,11 +172,15 @@ const ProjectManagerModal = ({
                                         <span className="pm-project-dot" style={{ '--dot': projectColor(project) }} />
                                         <span className="pm-project-name">{project}</span>
                                     </div>
+                                    <button className="pm-edit" title="Rename project" aria-label={`Rename ${project}`}
+                                        onClick={() => { setEditing(project); setDraft(project); setError(''); }}>
+                                        <EditIcon />
+                                    </button>
                                     <button
+                                        aria-label={`Delete ${project}`}
                                         className="pm-delete-btn"
                                         onClick={() => handleDeleteClick(project)}
                                         title="Delete project"
-                                        aria-label={`Delete ${project}`}
                                     >
                                         <DeleteIcon />
                                     </button>
@@ -149,16 +193,10 @@ const ProjectManagerModal = ({
                 {localProjects.length > 1 && (
                     <div className="pm-footer">Drag to reorder</div>
                 )}
-
-                {/* Delete Confirmation Popup */}
-                {deleteConfirm && (
-                    <div className="pm-confirm-overlay">
+                </> : (
                         <div className="pm-confirm-popup">
-                            <div className="pm-confirm-icon">
-                                <WarningAmberIcon />
-                            </div>
                             <h3>Delete &quot;{deleteConfirm}&quot;?</h3>
-                            <p>This project will be removed. Completed tasks will keep their project history.</p>
+                            <p>Completed tasks keep their project history. Incomplete tasks become unassigned unless you delete them below.</p>
 
                             <label className="pm-checkbox-label">
                                 <input
@@ -166,11 +204,12 @@ const ProjectManagerModal = ({
                                     checked={deleteIncomplete}
                                     onChange={(e) => setDeleteIncomplete(e.target.checked)}
                                 />
-                                <span>Also delete incomplete tasks from this project</span>
+                                <span>Also delete incomplete tasks</span>
                             </label>
+                            {deleteIncomplete && <p>You can restore these tasks from the Recycle Bin for 7 days. The project itself won’t be restored.</p>}
 
                             <div className="pm-confirm-actions">
-                                <button className="pm-btn pm-btn-cancel" onClick={cancelDelete}>
+                                <button autoFocus className="pm-btn pm-btn-cancel" onClick={cancelDelete}>
                                     Cancel
                                 </button>
                                 <button className="pm-btn pm-btn-delete" onClick={confirmDelete}>
@@ -178,7 +217,6 @@ const ProjectManagerModal = ({
                                 </button>
                             </div>
                         </div>
-                    </div>
                 )}
             </div>
         </div>

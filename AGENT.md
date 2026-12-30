@@ -76,17 +76,33 @@ Default section order:
 
 ## User Preferences
 
+### Board access
+
+- Access only board data. Never read or modify other To Do data. Read assignments only via `GET http://127.0.0.1:5555/todo/boards/assignments` on production. If unavailable, stop and report it. The regular board list can expire personal timers.
+- Build and test changes only in development. Use synthetic fixtures for tests. Do not deploy ticket changes to production.
+- Work on one ticket at a time. Move it to In Progress before implementation and Paused after verification for user review. Leave Done to the user.
+- Move tickets only on production using `PUT /todo/boards/{boardId}/tickets/{id}/work-status` with the current ticket version and status `IN_PROGRESS` or `PAUSED`. If unavailable or rejected, report the blocker. Never fall back to a regular ticket save, which can change personal timers and daily summaries.
+
 ### Ports
 
 | Service | Dev | Prod |
 |---|---|---|
 | Frontend (Next.js) | 3001 | 3001 |
 | Backend (Spring Boot) | 8000 | 5555 |
-| Agent-Native App | 8080 | — |
 
 The Android app has no port; it reaches the backend at a user-configured URL (LAN IP or Tailscale, prod port 5555).
 
-Frontend always runs on 3001. Backend dev runs on 8000, prod runs on 5555. Agent-Native dev server (`agent-app/`) runs on 8080 via `pnpm run dev`.
+Frontend always runs on 3001. Backend dev runs on 8000, prod runs on 5555.
+
+### Deploy
+
+Use `./update-prod.sh` on Linux or `update-prod.cmd` / `./update-prod.ps1` on Windows to deploy prod. Both rebuild the Next.js static export and backend jar, back up existing jars in the sibling `todo-prod/backups` directory, and install the new jar. Linux restarts the `todo-backend.service` user unit. Windows uses a background Java process and `todo-prod/todo-backend.pid` for the first deployment. Run `./install-prod-service.ps1` as Administrator after that deployment to register the WinSW `todo-backend` service with delayed automatic start and restart on failure. Subsequent deploys run as Administrator, restart the service, check `/todo/count`, and restore the previous JAR if startup fails. The service JAR is in `todo-prod/service` and logs are in `todo-prod/service/logs`. Windows requires npm and Java 21 on PATH (or JAVA_HOME); Python 3 is needed only to migrate an old database.
+
+The prod database is `/run/media/arch/HDD/My Docs/todo.db` on Linux and `D:/My Docs/todo.db` on Windows. Deploy copies the old `todo-prod/todo.db` to the new location if needed, using Python's SQLite backup after stopping the managed backend; it never overwrites an existing destination database. The destination directory and an existing production database must exist.
+
+### Dev servers
+
+`./dev.sh` (bash) or `.\dev.ps1` / `dev.cmd` (Windows) starts both dev servers: backend on 8000 with the dev profile and `backend-springboot/todo-dev.db`, plus the frontend on 3001. Ctrl+C stops both; if either server exits, the other is stopped too. Dev must never use prod port 5555 or the prod database.
 
 When the user requests a durable behavior change, record it here or in the relevant child AGENTS.md
 
@@ -97,49 +113,12 @@ When the user requests a durable behavior change, record it here or in the relev
 | Backend | `backend-springboot/AGENT.md` | Spring Boot REST API, services, data layer |
 | Frontend | `frontend-next/AGENT.md` | Next.js components, contexts, hooks, utilities |
 | Plan & Analysis | `plan/AGENT.md` | Implementation plans, flow analysis, project docs |
-| Agent-Native App | `agent-app/AGENT.md` | Agent-Native runtime, actions, chat UI, DB config, integration with backend and frontend |
+| MCP Server | `mcp/AGENT.md` | HTTP MCP bridge and tool schemas (tasks, goals, skills, subtasks) |
 | Android App | `android/AGENT.md` | Native Kotlin/Compose client, offline Room store, sync with the backend, native reminders |
 
 ## Cross-Cutting Contracts
 
-- Recurring tasks: only the backend creates next occurrences (on completion via `/todo/update` or a sync push). Web, agent and Android clients never do.
-- Sync: tasks carry `uuid`, `updatedAt` and a `deleted` tombstone; deletes are soft. Offline clients use `/todo/sync/*` (see `plan/backend-endpoints.md`).
+- Recurring tasks: only the backend creates next occurrences (on completion through the API or a sync push). Clients never do.
+- Sync: offline clients use `/todo/sync/*` (contract in `backend-springboot/AGENT.md`). Any native SQL that changes a synced task field must also set `updated_at` and `synced_at`, and permanent deletes must leave a `sync_tombstone`.
 - Reminders: `reminderMinutesBefore` on a task with `assignedTime`; the web fires them while a tab is open, Android via native alarms.
 - Design: `frontend-next/styles/tokens.scss` + `plan/design-system.md` are the shared visual source of truth for web and Android.
-
-## Agent-Native Shared Actions Layer
-
-A shared actions layer exists in `agent-app/actions/`. All agent-exposed
-operations on the todo domain go through `defineAction` in that directory —
-never via direct `/api/*` routes. The layer proxies to the Spring Boot backend
-using `actions/lib/backendClient.ts`.
-
-All mutating actions log success/error outcomes to the `action_audit_log`
-table in `agent-app/data/app.db` via `actions/lib/audit.ts`; read-only actions
-must not. Entries capture the acting session email (`actor`) when available.
-The backend has no user/permission model, so authorization rests on the
-framework's authenticated-owner route default (`requiresAuth`) rather than
-domain permission checks.
-
-Actions currently exposed to the agent runtime:
-
-| Action | File | Backend Endpoint |
-|---|---|---|
-| `listTasks` | `agent-app/actions/listTasks.ts` | `GET /todo/allbydate` or `/todo/all` |
-| `createTask` | `agent-app/actions/createTask.ts` | `POST /todo/add` |
-| `updateTask` | `agent-app/actions/updateTask.ts` | `POST /todo/update` |
-| `deleteTask` | `agent-app/actions/deleteTask.ts` | `DELETE /todo/delete/{id}` |
-| `getScratchpad` | `agent-app/actions/getScratchpad.ts` | `GET /todo/scratchpad` |
-| `saveScratchpad` | `agent-app/actions/saveScratchpad.ts` | `POST /todo/scratchpad` |
-
-## External-Agent (MCP) Surface
-
-The framework auto-mounts an MCP server at `/mcp` on the agent-app dev server
-(`http://localhost:8080/mcp`). The curated todo surface is read-only: external
-agents can directly call `listTasks` and `getScratchpad` with authentication;
-every mutating action is hidden from the tool list (`externalAgents.writes:
-"ask_app_only"` + `denyActions`), so writes only happen through the agent loop
-with the approval gates documented in `plan/agent-workflows.md`. The curation
-contract lives in `agent-app/server/lib/mcp-config.ts`; Phase 6 (backend
-refactor) was skipped by user decision, so Spring Boot remains the source of
-truth behind every action.

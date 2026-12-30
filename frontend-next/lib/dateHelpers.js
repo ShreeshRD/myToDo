@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import { formatMinutes } from "./taskHelpers";
 
 /**
  * Formats a date string into a short format (e.g., "15 Nov")
@@ -39,5 +40,16 @@ export const formatTaskDate = (date) => {
   const suffix = getRelativeDateSuffix(dateObject);
 
   return formattedDate + suffix;
+};
+
+/**
+ * Show whole hours and minutes, retaining seconds for short recordings.
+ * @param {number} ms - Duration in milliseconds
+ * @returns {string} Formatted duration
+ */
+export const formatTimeTaken = (ms) => {
+  if (!Number.isFinite(ms) || ms <= 0) return '0s';
+  if (ms >= 60000) return formatMinutes(Math.floor(ms / 60000));
+  return `${Math.max(1, Math.floor(ms / 1000))}s`;
 };
 

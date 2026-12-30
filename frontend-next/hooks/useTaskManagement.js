@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import dayjs from 'dayjs';
-import { getTasks, updateField, deleteTask } from '../lib/agentClient';
+import { getTasks, updateField, updateTaskFields, deleteTask } from '../service';
+import { timerChanged } from '../lib/inProgressTimer';
 
 const useTaskManagement = () => {
     const [taskDays, setTaskDays] = useState([]);
@@ -84,8 +85,10 @@ const useTaskManagement = () => {
 
             setOverdueTasks(newOverdueTasks);
             setTaskDays(newTaskDays);
+            return true;
         } catch (error) {
             console.error("Error fetching tasks:", error);
+            return false;
         }
     }, [sortTasks]);
 
@@ -116,28 +119,67 @@ const useTaskManagement = () => {
         }
     }
 
-    const updateTask = (id, field, value, date) => {
+    // Look up a task's current state by id across overdue and taskDays
+    const findTask = (id) => {
+        const targetId = id ? id.toString() : '';
+        for (const date in taskDays) {
+            const task = taskDays[date].find(t => t.id.toString() === targetId);
+            if (task) return task;
+        }
+        return (overdueTasks.overdue || []).find(t => t.id.toString() === targetId) || null;
+    };
+
+    const [practiceRequest, setPracticeRequest] = useState(null);
+    const updateTask = async (id, field, value, date) => {
         const today = dayjs().format("YYYY-MM-DD");
         const isOverdue = date < today;
+        const task = findTask(id);
+        if (task?.boardId && field !== 'dayOrder') return { failed: true };
+        const logPractice = field === 'complete' && value === true && task?.skillId != null && !task.complete;
+        let practice = {};
+        if (logPractice && (task.practiceOccurrenceId != null || (!task.timeTaken && !task.estimatedMinutes && !task.inProgress))) {
+            practice = await new Promise(resolve => setPracticeRequest({ resolve, name: task.name }));
+            setPracticeRequest(null);
+            if (!practice) return { cancelled: true };
+        }
+
         const targetId = id ? id.toString() : '';
+
+        if (field === 'estimatedMinutes') {
+            try {
+                const saved = await updateField(id, field, value);
+                if (saved?.status?.startsWith("Error")) throw new Error(saved.status);
+                const sync = days => Object.fromEntries(Object.entries(days).map(([key, tasks]) =>
+                    [key, tasks.map(t => String(t.id) === targetId ? {...t, estimatedMinutes: value} : t)]));
+                setTaskDays(sync);
+                setCompletedTasks(sync);
+                setOverdueTasks(sync);
+                return { failed: false };
+            } catch {
+                return { failed: true };
+            }
+        }
 
         // 1. Update UI immediately (optimistic update)
         if (field === "complete") {
             if (value === true) {
+                // Clear inProgress in the same update — a separate sequential
+                // updateTask call would read stale state and re-apply it.
+                const markComplete = (task) =>
+                    task.id.toString() === targetId
+                        ? { ...task, complete: true, inProgress: false }
+                        : task;
+
                 // Task is being marked as complete
                 if (isOverdue) {
                     const updatedOverdue = { ...overdueTasks };
-                    updatedOverdue.overdue = (updatedOverdue.overdue || []).map(task =>
-                        task.id.toString() === targetId ? { ...task, complete: true } : task
-                    );
+                    updatedOverdue.overdue = (updatedOverdue.overdue || []).map(markComplete);
                     updatedOverdue.overdue = sortTasks(updatedOverdue.overdue);
                     setOverdueTasks(updatedOverdue);
                 } else {
                     const updatedTaskDays = { ...taskDays };
                     if (updatedTaskDays[date]) {
-                        updatedTaskDays[date] = updatedTaskDays[date].map(task =>
-                            task.id.toString() === targetId ? { ...task, complete: true } : task
-                        );
+                        updatedTaskDays[date] = updatedTaskDays[date].map(markComplete);
                         setTaskDays(updatedTaskDays);
                     }
                 }
@@ -156,7 +198,7 @@ const useTaskManagement = () => {
                         updatedCompletedTasks[date] = [];
                     }
                     if (!updatedCompletedTasks[date].some(t => t.id.toString() === targetId)) {
-                        updatedCompletedTasks[date].push({ ...taskToComplete, complete: true });
+                        updatedCompletedTasks[date].push({ ...taskToComplete, complete: true, inProgress: false });
                     }
                     setCompletedTasks(updatedCompletedTasks);
                 }
@@ -209,16 +251,50 @@ const useTaskManagement = () => {
             setTaskDays(updatedTaskDays);
         }
 
-        // 2. Send to backend async
-        updateField(id, field, value)
-            .then((result) => {
-                // The backend creates the next occurrence when a recurring task is completed
-                if (result && result.nextItem) {
-                    addToFrontend(result.nextItem);
+        // Persist the action; the server owns elapsed time.
+        const mutation = logPractice
+            ? updateTaskFields(id, { complete: 'true', inProgress: 'false', ...practice })
+            : updateField(id, field, value);
+        return mutation
+            .then(async (result) => {
+                if (result?.status?.startsWith("Error")) throw new Error(result.status);
+                if (field === 'inProgress' || field === 'complete') {
+                    timerChanged();
+                    if (result?.item) {
+                        const sync = days => Object.fromEntries(Object.entries(days).map(([key, tasks]) =>
+                            [key, tasks.map(t => String(t.id) === targetId ? { ...t, ...result.item }
+                                : field === 'inProgress' && value && t.inProgress ? { ...t, inProgress: false } : t)]));
+                        setTaskDays(sync);
+                        setOverdueTasks(sync);
+                        setCompletedTasks(sync);
+                    }
                 }
+                if (field === "complete" && value === true) {
+                    // Backend generates the next recurrence occurrence (or returns
+                    // null when the rule is invalid / a duplicate already exists).
+                    const nextTask = result?.nextTask ?? null;
+                    if (nextTask) {
+                        addToFrontend(nextTask);
+                    }
+                }
+                // Reopen may delete an untouched deferred clone on the backend;
+                // refetch so the clone disappears from local lists immediately.
+                if (field === "complete" && value === false) {
+                    await fetchTasks().catch((error) => {
+                        console.error("Error refreshing tasks after reopen:", error);
+                    });
+                }
+                return {
+                    warning: result?.warning || null,
+                    nextTask: result?.nextTask || null,
+                    failed: false,
+                };
             })
             .catch((error) => {
+                if (field === 'inProgress' || field === 'complete') { timerChanged(); fetchTasks(); }
+                if (logPractice) { window.alert("Could not log practice. Please try again."); }
                 console.error(`Error updating task with id ${id}:`, error);
+                return { warning: null, nextTask: null, failed: true };
             });
     };
 
@@ -230,48 +306,21 @@ const useTaskManagement = () => {
         }
     }
 
-    const removeTask = async (taskId, date, update = false) => {
-        const targetId = taskId ? taskId.toString() : '';
+    const removeTask = async (taskId) => {
         try {
-            const task_completed = await deleteTask(taskId);
-
-            if (task_completed) {
-                const newCompletedTasks = { ...completedTasks };
-                for (const d in newCompletedTasks) {
-                    newCompletedTasks[d] = newCompletedTasks[d].filter((task) => task.id.toString() !== targetId);
-                }
-                if (!update && date && newCompletedTasks[date]) {
-                    newCompletedTasks[date].forEach((task, index) => {
-                        task.dayOrder = index + 1;
-                        updateBackend(task.id, "dayOrder", index + 1);
-                    });
-                }
-                setCompletedTasks(newCompletedTasks);
-            }
-            else {
-                // Remove from overdue
-                setOverdueTasks(prevOverdue => ({
-                    ...prevOverdue,
-                    overdue: (prevOverdue.overdue || []).filter((task) => task.id.toString() !== targetId)
-                }));
-
-                // Remove from taskDays across all dates
-                setTaskDays(prevTaskDays => {
-                    const updatedTaskDays = { ...prevTaskDays };
-                    for (const d in updatedTaskDays) {
-                        updatedTaskDays[d] = updatedTaskDays[d].filter((task) => task.id.toString() !== targetId);
-                        if (!update && d === date) {
-                            updatedTaskDays[d].forEach((task, index) => {
-                                task.dayOrder = index + 1;
-                                updateBackend(task.id, "dayOrder", index + 1);
-                            });
-                        }
-                    }
-                    return updatedTaskDays;
-                });
-            }
+            await deleteTask(taskId);
+            timerChanged();
+            // A completed task can be visible in multiple lists. Leave gaps in
+            // dayOrder so a restored task can return to its original position.
+            const withoutTask = days => Object.fromEntries(Object.entries(days).map(([key, tasks]) =>
+                [key, tasks.filter(task => String(task.id) !== String(taskId))]));
+            setTaskDays(withoutTask);
+            setCompletedTasks(withoutTask);
+            setOverdueTasks(withoutTask);
+            return true;
         } catch (error) {
             console.error(`Error deleting task with id ${taskId}:`, error);
+            return false;
         }
     };
 
@@ -384,6 +433,7 @@ const useTaskManagement = () => {
     return {
         taskDays,
         setTaskDays,
+        practiceRequest,
         completedTasks,
         setCompletedTasks,
         overdueTasks,

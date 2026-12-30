@@ -328,3 +328,50 @@
         background: color-mix(in srgb, var(--danger) 88%, #000);
     }
 }
+
+/* Rename and delete steps replace the list inside the modal */
+.pm-project-left { flex: 1; min-width: 0; }
+.pm-project-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pm-edit {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text-3);
+    cursor: pointer;
+
+    svg { font-size: 16px; }
+    &:hover { background: var(--surface-3); color: var(--text); }
+}
+.pm-modal > .pm-confirm-popup {
+    width: auto;
+    max-width: none;
+    padding: var(--space-5);
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    text-align: left;
+    overflow: auto;
+
+    h3 { overflow-wrap: anywhere; }
+    .pm-confirm-actions { justify-content: flex-end; }
+}
+.pm-input {
+    box-sizing: border-box;
+    width: 100%;
+    margin-bottom: var(--space-4);
+    padding: 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+
+    &:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+}
+.pm-btn:disabled { opacity: 0.55; cursor: default; }
+.pm-save { background: var(--accent); color: var(--accent-contrast); }

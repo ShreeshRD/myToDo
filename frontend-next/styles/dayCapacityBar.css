@@ -1,0 +1,65 @@
+/* Day capacity bar (free / pending / done segments of the 3h budget)
+============================================ */
+.day-cap-bar {
+    display: flex;
+    align-self: stretch;
+    height: 7px;
+    border-radius: 4px;
+    overflow: hidden;
+    background-color: rgba(0, 0, 0, 0.06);
+    box-sizing: border-box;
+}
+
+.day-cap-seg {
+    height: 100%;
+    min-width: 0;
+    transition: width 0.25s ease;
+}
+
+/* Green — remaining free capacity */
+.day-cap-free {
+    background-color: #43a047;
+}
+
+/* Orange-yellow — yet-to-do estimated work */
+.day-cap-pending {
+    background-color: #f5a623;
+}
+
+/* Turquoise — completed estimated work */
+.day-cap-done {
+    background-color: #26c6da;
+}
+
+/* Themes — match neighbouring day chrome */
+.day-cap-bar.dark {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.day-cap-bar.dark .day-cap-free {
+    background-color: #66bb6a;
+}
+
+.day-cap-bar.dark .day-cap-pending {
+    background-color: #ffb300;
+}
+
+.day-cap-bar.dark .day-cap-done {
+    background-color: #4dd0e1;
+}
+
+.day-cap-bar.glass {
+    background-color: rgba(255, 255, 255, 0.2);
+}
+
+.day-cap-bar.glass .day-cap-free {
+    background-color: rgba(67, 160, 71, 0.85);
+}
+
+.day-cap-bar.glass .day-cap-pending {
+    background-color: rgba(245, 166, 35, 0.9);
+}
+
+.day-cap-bar.glass .day-cap-done {
+    background-color: rgba(38, 198, 218, 0.85);
+}

@@ -1,11 +1,15 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /* eslint-disable react/display-name */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import MainView from '../components/MainView';
 import { useUI } from '../contexts/UIContext';
 import { useTasks } from '../contexts/TaskContext';
 import '@testing-library/jest-dom';
+
+jest.mock('../service', () => ({
+    initializeProjectList: async (names: string[]) => names,
+}));
 
 // Mock the contexts
 jest.mock('../contexts/UIContext', () => ({
@@ -53,13 +57,13 @@ describe('MainView Integration', () => {
         });
     });
 
-    it('renders Sidebar and Upcoming view by default', () => {
-        render(<MainView />);
+    it('renders Sidebar and Upcoming view by default', async () => {
+        await act(async () => { render(<MainView />); });
         expect(screen.getByTestId('sidebar')).toBeInTheDocument();
         expect(screen.getByTestId('upcoming')).toBeInTheDocument();
     });
 
-    it('renders Today view when viewPage is Today', () => {
+    it('renders Today view when viewPage is Today', async () => {
         (useUI as jest.Mock).mockReturnValue({
             showSidebar: true,
             setShowSidebar: jest.fn(),
@@ -69,11 +73,11 @@ describe('MainView Integration', () => {
             setViewPage: jest.fn(),
         });
 
-        render(<MainView />);
+        await act(async () => { render(<MainView />); });
         expect(screen.getByTestId('today')).toBeInTheDocument();
     });
 
-    it('renders Calendar view when viewPage is Calendar', () => {
+    it('renders Calendar view when viewPage is Calendar', async () => {
         (useUI as jest.Mock).mockReturnValue({
             showSidebar: true,
             setShowSidebar: jest.fn(),
@@ -83,7 +87,7 @@ describe('MainView Integration', () => {
             setViewPage: jest.fn(),
         });
 
-        render(<MainView />);
+        await act(async () => { render(<MainView />); });
         expect(screen.getByTestId('calendar')).toBeInTheDocument();
     });
 });

@@ -5,8 +5,18 @@ import { useTasks } from '../contexts/TaskContext';
 import dayjs from 'dayjs';
 import '../styles/Heatmap.scss';
 
-function Heatmap({ currentDate }) {
+function Heatmap({ currentDate, tasksByDate }) {
     const { completedTasks } = useTasks();
+    // Global heatmap: only long-term (growth) completions count.
+    // A caller may pass its own pre-filtered data (e.g. per-skill occurrences).
+    const source = tasksByDate || completedTasks;
+    return <HeatmapGrid currentDate={currentDate}
+        countFor={date => tasksByDate ? (source[date] || []).length
+            : (source[date] || []).filter(task => task.longTerm).length}
+        label={count => (tasksByDate ? 'practice session' : 'long-term task') + (count === 1 ? '' : 's')} />;
+}
+
+export function HeatmapGrid({ currentDate, countFor, label }) {
     const today = currentDate ? dayjs(currentDate) : dayjs();
     const startOfMonth = today.startOf('month');
     const daysInMonth = today.daysInMonth();
@@ -40,14 +50,15 @@ function Heatmap({ currentDate }) {
                 ))}
                 {days.map((day) => {
                     const dateString = day.format('YYYY-MM-DD');
-                    const tasks = completedTasks[dateString] || [];
-                    const count = tasks.length;
-                    
+                    const count = countFor(dateString);
+                    const description = `${dateString}: ${count} ${label(count)}`;
+
                     return (
-                        <div 
-                            key={dateString} 
+                        <div
+                            key={dateString}
                             className={`heatmap-cell ${getIntensityClass(count)}`}
-                            title={`${dateString}: ${count} tasks`}
+                            role="img" aria-label={description}
+                            title={description}
                         >
                         </div>
                     );

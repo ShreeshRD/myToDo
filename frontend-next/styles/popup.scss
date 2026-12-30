@@ -140,6 +140,28 @@
         }
     }
 
+    .estimate-input {
+        width: 116px;
+        height: 30px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        font-size: var(--text-sm);
+        font-weight: 500;
+
+        &::placeholder { color: var(--text-2); }
+
+        &:focus {
+            border-color: var(--accent);
+            box-shadow: 0 0 0 2px var(--accent-soft);
+        }
+    }
+
+    .dropdown-toggle:disabled {
+        opacity: 0.55;
+        cursor: default;
+    }
+
     .weekday-picker {
         display: flex;
         align-items: center;
@@ -376,4 +398,33 @@
         &[data-value="P3"]::before { background: var(--p3); }
         &[data-value="P4"]::before { background: var(--p4); }
     }
+}
+
+.practice-completion.confirm-card {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    width: min(380px, calc(100vw - 32px));
+    padding: 24px;
+    font: inherit;
+    &::backdrop { background: var(--overlay); backdrop-filter: blur(6px); }
+    form { display: grid; gap: 14px; }
+    h3, p { margin: 0; }
+    label, legend { font-size: .875rem; }
+    input[type=number] {
+        box-sizing: border-box; display: block; width: 100%; margin-top: 6px;
+        padding: 9px 12px; color: inherit; font: inherit; border-radius: 8px;
+        border: 1px solid var(--border-strong); background: transparent;
+    }
+    fieldset { border: 0; padding: 0; margin: 0; }
+    .practice-ratings { display: flex; gap: 6px; margin-top: 6px; }
+    .practice-ratings label { position: relative; flex: 1; cursor: pointer; }
+    .practice-ratings input { position: absolute; opacity: 0; }
+    .practice-ratings span {
+        display: block; padding: 7px; text-align: center; border-radius: 8px;
+        border: 1px solid var(--border-strong);
+    }
+    input:checked + span { background: var(--accent); color: var(--accent-contrast); border-color: var(--accent); }
+    input:focus-visible + span { outline: 2px solid currentColor; outline-offset: 1px; }
+    .confirm-actions { margin-top: 4px; }
 }

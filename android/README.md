@@ -11,7 +11,7 @@ Minimum Android 8.0 (API 26); targets API 35.
 
 ## How sync works
 
-The backend contract is in `plan/backend-endpoints.md` §3.
+The backend contract is in `backend-springboot/AGENT.md`, section Sync.
 
 - **Local edits.** Every create, edit, complete or delete:
   - sets `updatedAt` to now (always moving forward);

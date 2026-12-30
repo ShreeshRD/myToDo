@@ -1,7 +1,7 @@
 'use client'
 
 import { FaRegCalendar, FaRegCalendarAlt } from "react-icons/fa";
-import { MdCalendarViewWeek } from "react-icons/md";
+import { MdCalendarViewWeek, MdViewKanban, MdOutlineDelete } from "react-icons/md";
 import AddIcon from "@mui/icons-material/Add";
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
@@ -10,7 +10,9 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import { BsLayoutSidebar } from "react-icons/bs";
 import { CiHashtag } from "react-icons/ci";
 import { FaRegStickyNote } from "react-icons/fa";
+import { FaBullseye } from "react-icons/fa";
 import { FaSearch } from "react-icons/fa";
+import { FaMusic } from "react-icons/fa";
 import { IoIosArrowDown } from "react-icons/io";
 import '../styles/sidebar.scss'
 import { useState, useRef, useEffect } from "react";
@@ -27,6 +29,7 @@ function Sidebar({
   setViewPage,
   projects,
   addProject,
+  renameProject,
   reorderProjects,
   deleteProjectWithTasks,
   popupBlur
@@ -46,6 +49,10 @@ function Sidebar({
   }, [showAddInput]);
 
   const handleAddProject = () => {
+    if (newProjectName.trim() === "None") {
+      inputRef.current?.reportValidity();
+      return;
+    }
     if (newProjectName.trim()) {
       addProject(newProjectName.trim());
       setNewProjectName("");
@@ -76,6 +83,9 @@ function Sidebar({
     { page: 'Today', label: 'Today', icon: <FaRegCalendar /> },
     { page: 'Upcoming', label: 'Upcoming', icon: <MdCalendarViewWeek /> },
     { page: 'Calendar', label: 'Calendar', icon: <FaRegCalendarAlt /> },
+    { page: 'Boards', label: 'Boards', icon: <MdViewKanban /> },
+    { page: 'Goals', label: 'Goals', icon: <FaBullseye /> },
+    { page: 'Skills', label: 'Skills', icon: <FaMusic /> },
     { page: 'Search', label: 'Search', icon: <FaSearch /> },
     { page: 'Scratchpad', label: 'Scratchpad', icon: <FaRegStickyNote /> },
   ];
@@ -112,9 +122,12 @@ function Sidebar({
             <span>Add task</span>
           </li>
           {navItems.map(item => (
-            <li key={item.page} onClick={() => setViewPage(item.page)} className={viewPage === item.page ? 'active' : ''}>
-              {item.icon}
-              <span>{item.label}</span>
+            <li key={item.page} className={viewPage === item.page ? 'active' : ''}>
+              <button type="button" className="sidebar__nav-button" onClick={() => setViewPage(item.page)}
+                aria-current={viewPage === item.page ? 'page' : undefined}>
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
             </li>
           ))}
         </ul>
@@ -154,7 +167,10 @@ function Sidebar({
                 className="projects__input"
                 placeholder="Project name..."
                 value={newProjectName}
-                onChange={(e) => setNewProjectName(e.target.value)}
+                onChange={(e) => {
+                  e.target.setCustomValidity(e.target.value.trim() === "None" ? "None is reserved for unassigned tasks." : "");
+                  setNewProjectName(e.target.value);
+                }}
                 onKeyDown={handleKeyDown}
                 onBlur={() => {
                   if (!newProjectName.trim()) {
@@ -180,16 +196,22 @@ function Sidebar({
             ))}
           </ul>
         </div>
+        <button type="button" className="sidebar__bin" title="Recycle Bin" aria-label="Recycle Bin"
+          aria-current={viewPage === 'Recycle Bin' ? 'page' : undefined}
+          onClick={() => setViewPage('Recycle Bin')}>
+          <MdOutlineDelete aria-hidden="true" />
+        </button>
       </div>
 
-      <ProjectManagerModal
+      {showProjectManager && <ProjectManagerModal
         isOpen={showProjectManager}
         onClose={() => setShowProjectManager(false)}
         projects={projects}
+        onRename={renameProject}
         onReorder={reorderProjects}
         onDelete={handleProjectDelete}
         theme={theme}
-      />
+      />}
     </>
   );
 }

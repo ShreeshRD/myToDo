@@ -10,12 +10,11 @@ jest.mock('../service', () => ({
     getTasks: jest.fn(),
     updateField: jest.fn(),
     deleteTask: jest.fn(),
-    addTask: jest.fn(),
 }));
 
 // Import after mocking
 import useTaskManagement from '../hooks/useTaskManagement';
-import { getTasks, updateField, deleteTask, addTask } from '../service';
+import { getTasks, updateField, deleteTask } from '../service';
 import dayjs from 'dayjs';
 
 // Define interfaces for type safety
@@ -35,9 +34,9 @@ interface TaskManagementHook {
     taskDays: Record<string, Task[]>;
     completedTasks: Record<string, Task[]>;
     overdueTasks: { overdue: Task[] };
-    updateTask: (id: number | string, field: string, value: unknown, date: string) => Promise<void>;
+    updateTask: (id: number | string, field: string, value: unknown, date: string) => Promise<{ warning: string | null; nextTask: Task | null }>;
     moveTask: (taskId: string, destDate: string, predecessorTaskId: string | null) => void;
-    removeTask: (taskId: number, date: string, update?: boolean) => Promise<void>;
+    removeTask: (taskId: number, date: string) => Promise<boolean>;
     fetchTasks: () => Promise<void>;
     [key: string]: unknown;
 }
@@ -46,7 +45,6 @@ describe('useTaskManagement Hook', () => {
     const mockGetTasks = getTasks as jest.Mock;
     const mockUpdateField = updateField as jest.Mock;
     const mockDeleteTask = deleteTask as jest.Mock;
-    const mockAddTask = addTask as jest.Mock;
 
     const today = dayjs().format('YYYY-MM-DD');
     const yesterday = dayjs().subtract(1, 'day').format('YYYY-MM-DD');
@@ -145,8 +143,46 @@ describe('useTaskManagement Hook', () => {
             // Task should be updated in taskDays
             expect(result.current.taskDays[today][0].complete).toBe(true);
 
+            // Completing must clear inProgress so in-progress CSS does not stick
+            expect(result.current.taskDays[today][0].inProgress).toBe(false);
+
             // Task should also appear in completedTasks
             expect(result.current.completedTasks[today]).toHaveLength(1);
+            expect(result.current.completedTasks[today][0].inProgress).toBe(false);
+        });
+
+        it('should clear inProgress when marking an in-progress task complete', async () => {
+            const mockTasks = {
+                itemsByDate: {
+                    [today]: [
+                        { id: 1, name: 'In Progress Task', complete: false, inProgress: true, taskDate: today, repeatType: 'NONE' },
+                    ]
+                }
+            };
+            mockGetTasks.mockResolvedValue(mockTasks);
+            mockUpdateField.mockResolvedValue({
+                id: 1,
+                name: 'In Progress Task',
+                complete: true,
+                inProgress: false,
+                taskDate: today,
+                repeatType: 'NONE'
+            });
+
+            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
+
+            await waitFor(() => {
+                expect(result.current.taskDays[today]?.[0]?.inProgress).toBe(true);
+            });
+
+            await act(async () => {
+                await result.current.updateTask(1, 'complete', true, today);
+            });
+
+            expect(result.current.taskDays[today][0].complete).toBe(true);
+            expect(result.current.taskDays[today][0].inProgress).toBe(false);
+            expect(result.current.completedTasks[today][0].inProgress).toBe(false);
+            expect(mockUpdateField).not.toHaveBeenCalledWith(1, 'inProgress', false);
         });
 
         it('should update category without creating duplicate (Bug 417)', async () => {
@@ -236,20 +272,41 @@ describe('useTaskManagement Hook', () => {
         });
     });
 
-    describe('recurring tasks (next occurrence comes from the backend)', () => {
-        it('adds the backend-created nextItem when a recurring task is completed', async () => {
-            const task = {
-                id: 1, name: 'Recurring Task', category: 'Work', complete: false,
-                taskDate: today, repeatType: 'EVERY_X_DAYS', repeatDuration: 1, dayOrder: 1
+    describe('server-side recurrence (nextTask from backend)', () => {
+        it('adds the backend-provided next occurrence to the UI', async () => {
+            const existingTask = {
+                id: 1,
+                name: 'Recurring Task',
+                category: 'Work',
+                complete: false,
+                taskDate: today,
+                repeatType: 'EVERY_X_DAYS',
+                repeatDuration: 1
             };
-            mockGetTasks.mockResolvedValue({ itemsByDate: { [today]: [task] } });
+            const nextTask = {
+                id: 2,
+                name: 'Recurring Task',
+                category: 'Work',
+                complete: false,
+                taskDate: tomorrow,
+                repeatType: 'EVERY_X_DAYS',
+                repeatDuration: 1,
+                dayOrder: 1
+            };
+
+            mockGetTasks.mockResolvedValue({
+                itemsByDate: {
+                    [today]: [{ ...existingTask }]
+                }
+            });
             mockUpdateField.mockResolvedValue({
                 status: 'Updated',
-                item: { ...task, complete: true },
-                nextItem: { ...task, id: 2, taskDate: tomorrow }
+                item: { ...existingTask, complete: true },
+                nextTask
             });
 
             const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
+
             await waitFor(() => {
                 expect(result.current.taskDays[today]).toBeDefined();
             });
@@ -258,11 +315,40 @@ describe('useTaskManagement Hook', () => {
                 await result.current.updateTask(1, 'complete', true, today);
             });
 
-            await waitFor(() => {
-                expect(result.current.taskDays[tomorrow]?.[0]?.id).toBe(2);
+            // Next occurrence appears without any frontend addTask call
+            expect(result.current.taskDays[tomorrow]).toHaveLength(1);
+            expect(result.current.taskDays[tomorrow][0].id).toBe(2);
+            expect(result.current.taskDays[tomorrow][0].complete).toBe(false);
+            expect(mockUpdateField).toHaveBeenCalledWith(1, 'complete', true);
+        });
+
+        it('does not invent a next occurrence when backend returns none', async () => {
+            mockGetTasks.mockResolvedValue({
+                itemsByDate: {
+                    [today]: [
+                        { id: 1, name: 'Plain Task', complete: false, taskDate: today, repeatType: 'NONE' },
+                    ]
+                }
             });
-            // The frontend no longer creates occurrences itself
-            expect(mockAddTask).not.toHaveBeenCalled();
+            mockUpdateField.mockResolvedValue({
+                status: 'Updated',
+                item: { id: 1, name: 'Plain Task', complete: true, taskDate: today, repeatType: 'NONE' },
+                nextTask: null
+            });
+
+            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
+
+            await waitFor(() => {
+                expect(result.current.taskDays[today]).toBeDefined();
+            });
+
+            await act(async () => {
+                await result.current.updateTask(1, 'complete', true, today);
+            });
+
+            expect(result.current.taskDays[today]).toHaveLength(1);
+            expect(result.current.taskDays[today][0].complete).toBe(true);
+            expect(mockUpdateField).not.toHaveBeenCalledWith(1, 'taskDate', expect.anything());
         });
     });
 
@@ -324,6 +410,17 @@ describe('useTaskManagement Hook', () => {
     });
 
     describe('removeTask', () => {
+        it('removes completed tasks from both Today and the completed list', async () => {
+            const task = { id: 7, name: 'Done', taskDate: today, complete: true };
+            mockGetTasks.mockResolvedValue({ itemsByDate: { [today]: [task] } });
+            mockDeleteTask.mockResolvedValue(true);
+            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
+            await waitFor(() => expect(result.current.completedTasks[today]).toHaveLength(1));
+            await act(async () => { await result.current.removeTask(7, today); });
+            expect(result.current.taskDays[today]).toEqual([]);
+            expect(result.current.completedTasks[today]).toEqual([]);
+        });
+
         it('should remove incomplete task from taskDays', async () => {
             const mockTasks = {
                 itemsByDate: {
@@ -372,6 +469,63 @@ describe('useTaskManagement Hook', () => {
             });
 
             expect(result.current.overdueTasks.overdue).toHaveLength(0);
+        });
+    });
+
+    describe('in-progress time tracking', () => {
+        const baseNow = new Date('2026-10-27T12:00:00').getTime();
+        let nowSpy: jest.SpyInstance<number, []>;
+
+        beforeEach(() => {
+            nowSpy = jest.spyOn(Date, 'now').mockReturnValue(baseNow);
+        });
+
+        afterEach(() => {
+            nowSpy.mockRestore();
+        });
+
+        it('uses the server total and never writes a second client-side duration', async () => {
+            const task = {id:1, name:'Timed', taskDate:today, complete:false, inProgress:false};
+            mockGetTasks.mockResolvedValue({itemsByDate:{[today]:[task]}});
+            mockUpdateField.mockResolvedValueOnce({item:{...task, inProgress:true}})
+                .mockResolvedValueOnce({item:{...task, timeTaken:60000}})
+                .mockResolvedValueOnce({item:{...task, inProgress:true, timeTaken:60000}})
+                .mockResolvedValueOnce({item:{...task, complete:true, timeTaken:90000}});
+            const {result} = renderHook(() => useTaskManagement()) as unknown as {result:{current: TaskManagementHook}};
+            await waitFor(() => expect(result.current.taskDays[today]).toHaveLength(1));
+            for (const value of [true, false, true]) {
+                await act(async () => { await result.current.updateTask(1, 'inProgress', value, today); });
+            }
+            expect(result.current.taskDays[today][0].timeTaken).toBe(60000);
+            await act(async () => { await result.current.updateTask(1, 'complete', true, today); });
+            expect(result.current.taskDays[today][0].timeTaken).toBe(90000);
+            expect(result.current.completedTasks[today][0].timeTaken).toBe(90000);
+            expect(mockUpdateField).not.toHaveBeenCalledWith(1, 'timeTaken', expect.anything());
+        });
+
+        it('does not add time when completing a task that was never marked in progress', async () => {
+            mockGetTasks.mockResolvedValue({
+                itemsByDate: {
+                    [today]: [
+                        { id: 3, name: 'Untimed Task', complete: false, taskDate: today, repeatType: 'NONE' },
+                    ]
+                }
+            });
+            mockUpdateField.mockResolvedValue({ id: 3 });
+
+            const { result } = renderHook(() => useTaskManagement()) as unknown as { result: { current: TaskManagementHook } };
+
+            await waitFor(() => {
+                expect(result.current.taskDays[today]).toBeDefined();
+            });
+
+            nowSpy.mockReturnValue(baseNow + 300000);
+            await act(async () => {
+                result.current.updateTask(3, 'complete', true, today);
+            });
+
+            expect(mockUpdateField).not.toHaveBeenCalledWith(3, 'timeTaken', expect.anything());
+            expect(result.current.taskDays[today][0].timeTaken).toBeUndefined();
         });
     });
 });

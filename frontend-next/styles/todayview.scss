@@ -3,10 +3,24 @@
 
 .today-view {
     display: flex;
+    flex-direction: column;
     height: calc(100vh - var(--header-height));
-    gap: var(--space-6);
     overflow: hidden;
     color: var(--text);
+}
+
+// Column wrapper for tasks + schedule so the goal strip can sit above both.
+.today-main {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    gap: var(--space-6);
+    overflow: hidden;
+}
+
+// Day capacity bar spans above both Tasks and Schedule columns.
+.today-view > .day-cap-bar {
+    margin: var(--space-3) var(--space-6) 0;
 }
 
 // Section headings ("Overdue", "Tasks", "Schedule")
@@ -83,8 +97,8 @@
         background: var(--surface-2);
         border: 1px solid transparent;
         border-radius: var(--radius-md);
-        backdrop-filter: var(--blur);
-        -webkit-backdrop-filter: var(--blur);
+        // No backdrop-filter, transform or filter here: it would make this droppable the
+        // containing block for the fixed-position drag preview and offset it from the cursor.
         transition: background var(--duration) var(--ease), border-color var(--duration) var(--ease);
 
         &.dragging-over {

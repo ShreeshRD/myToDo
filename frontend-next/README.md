@@ -1,6 +1,6 @@
 # myToDo — Web frontend
 
-Next.js 16 / React 19 single-page app for myToDo: Upcoming, Today, Calendar, Search and Scratchpad views, task reminders, stopwatches and the optional "Ask AI" agent panel.
+Next.js 16 / React 19 single-page app for myToDo: Upcoming, Today, Calendar, Search and Scratchpad views, plus Boards, Goals, Skills, task reminders and stopwatches.
 
 See [`../plan/project-overview.md`](../plan/project-overview.md) for how the whole project fits together.
 
@@ -16,7 +16,6 @@ The backend must be running (`../backend-springboot`, port 8000 in dev). Endpoin
 | Variable | Dev | Prod |
 |---|---|---|
 | `NEXT_PUBLIC_BACKEND_URL` | `http://localhost:8000/todo` | `http://localhost:5555/todo` |
-| `NEXT_PUBLIC_AGENT_URL` | `http://localhost:8080` | empty (agent panel hidden) |
 
 ## Build
 

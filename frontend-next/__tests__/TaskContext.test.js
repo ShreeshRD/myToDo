@@ -8,7 +8,8 @@ import useTaskManagement from '../hooks/useTaskManagement';
 // Mock dependencies
 jest.mock('../service', () => ({
     addTask: jest.fn(),
-    editTask: jest.fn(),
+    updateTaskFields: jest.fn(),
+    getSubtaskCounts: jest.fn(),
 }));
 
 jest.mock('../hooks/useTaskManagement', () => jest.fn());
@@ -38,8 +39,8 @@ describe('TaskContext', () => {
             updateBackend: mockUpdateBackend,
             removeTask: mockRemoveTask,
             addToFrontend: mockAddToFrontend,
-            // onPopupClose refetches after editing a task
             fetchTasks: mockFetchTasks,
+            updateTask: jest.fn(),
             startDate: { add: jest.fn() }, // minimal mock for moment/dayjs
         });
 
@@ -47,69 +48,115 @@ describe('TaskContext', () => {
             id: 123,
             name: 'Test Task',
         });
-        service.editTask.mockResolvedValue({
+        service.updateTaskFields.mockResolvedValue({
             id: 1,
             name: 'Updated Task',
         });
+        service.getSubtaskCounts.mockResolvedValue([]);
     });
 
     afterEach(() => {
         jest.clearAllMocks();
     });
 
-    const wrapper = ({ children }) => <TaskProvider>{children}</TaskProvider>;
-
-    it('edits an existing task in place instead of deleting and re-creating it', async () => {
+    it('should update an existing task in place instead of recreating it', async () => {
+        const wrapper = ({ children }) => <TaskProvider>{children}</TaskProvider>;
         const { result } = renderHook(() => useTasks(), { wrapper });
+
+        const taskID = 1;
+        const taskName = 'Updated Task';
+        const dateChoice = '2025-12-21';
+        const projectChoice = 'Work';
+        const priority = 1;
+        const repeatType = 'NONE';
+        const repeatDuration = 0;
+        const taskOrder = 5;
+        const assignedTime = null;
 
         await act(async () => {
             await result.current.onPopupClose(
-                1, '2025-12-20', 'Updated Task', '2025-12-21', 'Work', 1, 'NONE', 0, 5,
-                '09:00:00', true, 3600, true, 15
+                taskID,
+                taskName,
+                dateChoice,
+                projectChoice,
+                priority,
+                repeatType,
+                repeatDuration,
+                taskOrder,
+                assignedTime,
+                true,
+                3600,
+                true
             );
         });
 
-        expect(service.editTask).toHaveBeenCalledWith(
-            1, 'Updated Task', '2025-12-21', 'Work', 1, 'NONE', 0, true, '09:00:00', 15
-        );
         expect(service.addTask).not.toHaveBeenCalled();
-        expect(mockRemoveTask).not.toHaveBeenCalled();
-        // Progress lives on the existing row, so it is not re-sent
-        expect(mockUpdateBackend).not.toHaveBeenCalled();
+        expect(service.updateTaskFields).toHaveBeenCalledWith(taskID, {
+            taskName,
+            taskDate: dateChoice,
+            category: projectChoice,
+            priority: String(priority),
+            repeatType,
+            repeatDuration: String(repeatDuration),
+            dayOrder: String(taskOrder),
+            assignedTime: 'null',
+            reminderMinutesBefore: 'null',
+            goalId: 'null',
+            estimatedMinutes: 'null',
+            skillId: 'null',
+        });
         expect(mockFetchTasks).toHaveBeenCalled();
     });
 
-    it('drops the reminder when an edited task has no time', async () => {
+    it('passes the skill and explicit estimate through on edit and on create', async () => {
+        const wrapper = ({ children }) => <TaskProvider>{children}</TaskProvider>;
         const { result } = renderHook(() => useTasks(), { wrapper });
 
         await act(async () => {
             await result.current.onPopupClose(
-                1, '2025-12-20', 'Updated Task', '2025-12-21', 'Work', 1, 'NONE', 0, 5,
-                null, false, 0, false, 15
+                1, 'Estimate me', '2025-12-21', 'Work', 1, 'NONE', 0, 5,
+                null, false, 0, false, null, 45, 9
             );
         });
 
-        expect(service.editTask).toHaveBeenCalledWith(
-            1, 'Updated Task', '2025-12-21', 'Work', 1, 'NONE', 0, false, null, null
-        );
-    });
-
-    it('persists inProgress and timeTaken when creating a task', async () => {
-        const { result } = renderHook(() => useTasks(), { wrapper });
+        expect(service.updateTaskFields).toHaveBeenCalledWith(1, expect.objectContaining({
+            estimatedMinutes: '45',
+            skillId: '9',
+        }));
 
         await act(async () => {
             await result.current.onPopupClose(
-                -1, '2025-12-20', 'New Task', '2025-12-21', 'Work', 1, 'NONE', 0, 0,
-                null, true, 3600, true
+                -1, 'New estimated', '2025-12-21', 'Work', 1, 'NONE', 0, 0,
+                null, false, 0, false, null, 30, 9
             );
         });
 
         expect(service.addTask).toHaveBeenCalledWith(
-            'New Task', '2025-12-21', 'Work', 1, 'NONE', 0, true, null, null
+            'New estimated', '2025-12-21', 'Work', 1, 'NONE', 0, false, null, 30, 9, null, null
         );
-        expect(service.editTask).not.toHaveBeenCalled();
-        expect(mockUpdateBackend).toHaveBeenCalledWith(123, 'inProgress', true);
-        expect(mockUpdateBackend).toHaveBeenCalledWith(123, 'timeTaken', 3600);
-        expect(mockAddToFrontend).toHaveBeenCalledWith(expect.objectContaining({ id: 123 }));
+    });
+
+    it('saves a reminder with its time, and drops it when the task has no time', async () => {
+        const wrapper = ({ children }) => <TaskProvider>{children}</TaskProvider>;
+        service.updateTaskFields.mockResolvedValue({ status: 'Updated' });
+        service.addTask.mockResolvedValue({ id: 5, name: 'Call', taskDate: '2025-12-21' });
+        const { result } = renderHook(() => useTasks(), { wrapper });
+
+        await act(async () => {
+            await result.current.onPopupClose(1, 'Call', '2025-12-21', 'Work', 0, 'NONE', 0, 1, '18:00:00', false, 0, false, null, null, null, 15);
+        });
+        expect(service.updateTaskFields).toHaveBeenLastCalledWith(1, expect.objectContaining({
+            assignedTime: '18:00:00', reminderMinutesBefore: '15',
+        }));
+
+        await act(async () => {
+            await result.current.onPopupClose(-1, 'Call', '2025-12-21', 'Work', 0, 'NONE', 0, 0, '18:00:00', false, 0, false, null, null, null, 15);
+        });
+        expect(service.addTask.mock.lastCall.slice(-2)).toEqual(['18:00:00', 15]);
+
+        await act(async () => {
+            await result.current.onPopupClose(-1, 'Call', '2025-12-21', 'Work', 0, 'NONE', 0, 0, null, false, 0, false, null, null, null, 15);
+        });
+        expect(service.addTask.mock.lastCall.slice(-2)).toEqual([null, null]);
     });
 });

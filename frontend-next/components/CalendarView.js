@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import Calendar from 'react-calendar';
 import 'react-calendar/dist/Calendar.css';
 import { useTasks } from '../contexts/TaskContext';
+
 import dayjs from 'dayjs';
 import TaskDetailPanel from "./TaskDetailPanel";
 import CustomCheckbox from "./CustomCheckbox";
@@ -11,6 +12,7 @@ import { RiCheckboxCircleFill, RiCheckboxBlankCircleLine, RiCloseLine, RiErrorWa
 
 function CalendarView() {
     const { taskDays, completedTasks, overdueTasks, updateTask, completedDate, setCompletedDate } = useTasks();
+
 
     const initializedRef = useRef(false);
     const [selectedDate, setSelectedDate] = useState(new Date());
@@ -69,12 +71,12 @@ function CalendarView() {
     };
 
     const handleToggleTask = async (task) => {
-        await updateTask(task.id, "complete", !task.complete, task.taskDate);
+        if (!task.boardId) await updateTask(task.id, "complete", !task.complete, task.taskDate);
     };
 
     const handleUncheckOverdueTask = async (task) => {
         // For overdue tasks, we just toggle the complete status
-        await updateTask(task.id, "complete", !task.complete, task.taskDate);
+        if (!task.boardId) await updateTask(task.id, "complete", !task.complete, task.taskDate);
     };
 
     // Get count of overdue tasks

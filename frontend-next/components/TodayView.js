@@ -2,15 +2,23 @@
 
 import React, { useState, useEffect } from 'react';
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
-import { useTasks } from "../contexts/TaskContext";
 import dayjs from 'dayjs';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
-import CustomCheckbox from "./CustomCheckbox";
 import { IoNotificationsOutline, IoTimeOutline } from "react-icons/io5";
 import { projectColor } from "../lib/projectColors";
+import DoneTasks from "./DoneTasks";
+import CustomCheckbox from "./CustomCheckbox";
+import CustomContextMenu from "./CustomContextMenu";
+import DayCapacityBar from "./DayCapacityBar";
+import { useTasks } from "../contexts/TaskContext";
 import { useUI } from "../contexts/UIContext";
+import { useStopwatch } from "../contexts/StopwatchContext";
+import { getGoals } from "../service";
+import { goalProgressLabel } from "./GoalsView";
+import { formatTimeTaken } from "../lib/dateHelpers";
 import '../styles/todoitem.css';
 import '../styles/todayview.scss';
+import '../styles/GoalsView.scss';
 
 // Generate time slots every 90 minutes from 00:00 to 00:00 (next day)
 const generateTimeSlots = () => {
@@ -30,12 +38,86 @@ const generateTimeSlots = () => {
 const TIME_SLOTS = generateTimeSlots();
 
 function TodayView() {
-    const { taskDays, updateTask, removeTask, callPopup } = useTasks();
-    const { theme } = useUI();
+    const { taskDays, updateTask, removeTask, callPopup, openDetail, openPush, subtaskCounts } = useTasks();
+    const { theme, openGoal } = useUI();
+    const { active, elapsed } = useStopwatch();
     const [todayTasks, setTodayTasks] = useState([]);
     const [assignedTasks, setAssignedTasks] = useState({});
     const [overdueTasks, setOverdueTasks] = useState([]);
     const [currentTime, setCurrentTime] = useState(dayjs());
+    const [contextMenu, setContextMenu] = useState({ visible: false, x: 0, y: 0, task: null });
+    const [warnTask, setWarnTask] = useState(null);
+    const [goals, setGoals] = useState([]);
+    const warnTimer = React.useRef(null);
+    const goalsCancelledRef = React.useRef(false);
+    const goalsRequestRef = React.useRef(0);
+
+    useEffect(() => () => clearTimeout(warnTimer.current), []);
+
+    const loadGoals = React.useCallback(async () => {
+        const requestId = ++goalsRequestRef.current;
+        try {
+            const rows = await getGoals();
+            if (!goalsCancelledRef.current && requestId === goalsRequestRef.current) {
+                setGoals(Array.isArray(rows) ? rows : []);
+            }
+        } catch (err) {
+            console.error('getGoals failed:', err);
+        }
+    }, []);
+
+    useEffect(() => {
+        goalsCancelledRef.current = false;
+        const timer = setTimeout(loadGoals, 0);
+        return () => {
+            goalsCancelledRef.current = true;
+            clearTimeout(timer);
+        };
+    }, [loadGoals]);
+
+    // Slim strip: only goals with at least one task scheduled today.
+    const todayGoalStrip = (() => {
+        const today = dayjs().format('YYYY-MM-DD');
+        const scheduledToday = taskDays[today] || [];
+        if (scheduledToday.length === 0) return [];
+        const byGoal = new Map();
+        scheduledToday.forEach((task) => {
+            if (task.goalId == null) return;
+            const key = String(task.goalId);
+            byGoal.set(key, (byGoal.get(key) || 0) + 1);
+        });
+        if (byGoal.size === 0) return [];
+        return goals
+            .filter((g) => g.kind !== 'SKILL' && g.status === 'ACTIVE' && byGoal.has(String(g.id)))
+            .map((g) => ({
+                goal: g,
+                taskCount: byGoal.get(String(g.id)),
+            }));
+    })();
+
+    const scheduled = taskDays[dayjs().format('YYYY-MM-DD')] || [];
+    const done = scheduled.filter(task => task.complete);
+
+    // Every task scheduled today for the capacity bar: unassigned + all time
+    // slots, deduped by id. Overdue tasks are not included (see render site).
+    const todayBarTasks = (() => {
+        const seen = new Set();
+        const list = [];
+        [...done, ...todayTasks, ...Object.values(assignedTasks).flat()].forEach((task) => {
+            const key = String(task.id);
+            if (seen.has(key)) return;
+            seen.add(key);
+            list.push(task);
+        });
+        return list;
+    })();
+
+    // Inline row notice (open checklist items, kept deferred copy, …).
+    const showRowWarning = (taskId, message) => {
+        setWarnTask({ id: taskId, message });
+        clearTimeout(warnTimer.current);
+        warnTimer.current = setTimeout(() => setWarnTask(null), 4000);
+    };
 
     // Update current time every minute
     useEffect(() => {
@@ -62,6 +144,7 @@ function TodayView() {
         const sortedTasks = [...tasks].sort((a, b) => a.dayOrder - b.dayOrder);
 
         sortedTasks.forEach(task => {
+            if (task.complete) return;
             if (task.assignedTime && task.assignedTime !== "null") {
                 const timeStr = task.assignedTime.substring(0, 5); // HH:mm
 
@@ -72,7 +155,7 @@ function TodayView() {
                 const taskTime = dayjs(`${today}T${task.assignedTime}`);
                 const taskSlotEndTime = taskTime.add(90, 'minute');
 
-                if (!task.complete && taskSlotEndTime.isBefore(currentTime)) {
+                if (taskSlotEndTime.isBefore(currentTime)) {
                     overdue.push(task);
                 } else {
                     if (assigned[timeStr]) {
@@ -235,61 +318,150 @@ function TodayView() {
         });
     };
 
-    const renderTask = (task, index) => (
-        <Draggable key={task.id} draggableId={task.id.toString()} index={index}>
-            {(provided) => (
-                <div
-                    className={`todo_item_box ${theme}`}
+    const handleContextMenu = (e, task) => {
+        e.preventDefault();
+        setContextMenu({
+            visible: true,
+            x: e.clientX,
+            y: e.clientY,
+            task: task
+        });
+    };
+
+    const handleCloseContextMenu = () => {
+        setContextMenu({ ...contextMenu, visible: false });
+    };
+
+    const handleMarkInProgress = () => {
+        if (contextMenu.task) {
+            updateTask(contextMenu.task.id, "inProgress", !contextMenu.task.inProgress, contextMenu.task.taskDate);
+        }
+        handleCloseContextMenu();
+    };
+
+    const handleToggleLongTerm = () => {
+        if (contextMenu.task) {
+            updateTask(contextMenu.task.id, "longTerm", !contextMenu.task.longTerm, contextMenu.task.taskDate);
+        }
+        handleCloseContextMenu();
+    };
+
+    const handleEdit = () => {
+        if (contextMenu.task) {
+            callPopup(dayjs().format('YYYY-MM-DD'), contextMenu.task);
+        }
+        handleCloseContextMenu();
+    };
+
+    const handlePush = () => {
+        if (contextMenu.task) {
+            openPush(contextMenu.task);
+        }
+        handleCloseContextMenu();
+    };
+
+    // Right-clicking the checkbox pushes directly, without the context menu.
+    const handlePushFromCheckbox = (e, task) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openPush(task);
+    };
+
+    const getTaskClassName = (task) => {
+        let className = `todo_item_box ${theme}`;
+        if (task.inProgress && !task.complete) className += ' in-progress';
+        if (task.longTerm) className += ' long-term';
+        return className;
+    };
+
+    const taskCard = (task, provided = {}) => (
+                <div key={task.id}
+                    className={getTaskClassName(task)}
                     {...provided.draggableProps}
                     {...provided.dragHandleProps}
                     ref={provided.innerRef}
-                    onClick={() => !task.complete && callPopup(dayjs().format('YYYY-MM-DD'), task)}
-                    style={{ ...provided.draggableProps.style, marginBottom: '8px' }}
+                    onClick={() => openDetail(task)}
+                    onContextMenu={(e) => !task.complete && handleContextMenu(e, task)}
+                    style={{ ...provided.draggableProps?.style, marginBottom: '8px' }}
                 >
                     <div className="todo_item_inner">
-                        <CustomCheckbox
+                        <CustomCheckbox disabled={!!task.boardId}
                             checked={task.complete}
+                            onContextMenu={(e) => !task.complete && handlePushFromCheckbox(e, task)}
                             onChange={async (e) => {
                                 e.stopPropagation();
-                                await updateTask(task.id, "complete", !task.complete, task.taskDate);
+                                const newComplete = !task.complete;
+                                if (newComplete) {
+                                    const counts = subtaskCounts[task.id];
+                                    if (counts && counts.total > counts.done) {
+                                        showRowWarning(task.id, 'Completed with open checklist items');
+                                    }
+                                }
+                                const result = await updateTask(task.id, "complete", newComplete, task.taskDate);
+                                if (result?.warning) {
+                                    showRowWarning(task.id, result.warning);
+                                }
+                                // Goal strip progress depends on linked-task completions.
+                                if (task.goalId != null) {
+                                    loadGoals();
+                                }
                             }}
                             priority={task.priority ?? 0}
                         />
                         <div className="task_label">
-                            <span className={task.complete ? 'strikethrough' : ''}>
+                            <span className={task.complete ? 'completed-title' : ''}>
                                 {task.name}
                             </span>
                         </div>
-                        <button
+                        {!task.boardId && <button
                             className="todo_delete"
-                            onClick={(e) => {
+                            title="Move to Recycle Bin"
+                            aria-label={`Move ${task.name} to Recycle Bin`}
+                            onClick={async (e) => {
                                 e.stopPropagation();
-                                removeTask(task.id, task.taskDate);
+                                if (!await removeTask(task.id))
+                                    window.alert('Could not move task to the Recycle Bin. Please try again.');
                             }}
                         >
                             <DeleteIcon className="todo_delete_icon" />
-                        </button>
+                        </button>}
                     </div>
-                    {(task.assignedTime || (task.category && task.category !== 'None')) && (
-                        <div className="task_infobar">
-                            {task.assignedTime && !task.complete && (
-                                <span className="task_meta">
-                                    {task.reminderMinutesBefore != null
-                                        ? <IoNotificationsOutline className="task_meta_icon" />
-                                        : <IoTimeOutline className="task_meta_icon" />}
-                                    {dayjs(`2000-01-01T${task.assignedTime}`).format('h:mm A')}
-                                </span>
-                            )}
-                            {task.category && task.category !== 'None' && (
-                                <span className="task_meta task_meta--project">
-                                    <span className="task_project_hash" style={{ color: projectColor(task.category) }}>#</span>
-                                    {task.category}
-                                </span>
-                            )}
+                    <div className="task_infobar">
+                        {task.assignedTime && task.assignedTime !== "null" && !task.complete && (
+                            <span className="task_meta">
+                                {task.reminderMinutesBefore != null
+                                    ? <IoNotificationsOutline className="task_meta_icon" title="Reminder set" />
+                                    : <IoTimeOutline className="task_meta_icon" />}
+                                {dayjs(`2000-01-01T${task.assignedTime}`).format('h:mm A')}
+                            </span>
+                        )}
+                        {subtaskCounts[task.id] && subtaskCounts[task.id].total > 0 && (
+                            <span className="task_meta">{subtaskCounts[task.id].done}/{subtaskCounts[task.id].total} subtasks</span>
+                        )}
+                        {task.complete && (task.timeTaken > 0 || active?.summaryId === task.id) && (
+                            <span className="task_meta">{formatTimeTaken((task.timeTaken || 0) + (active?.summaryId === task.id ? elapsed : 0))}</span>
+                        )}
+                        {task.pushCount > 0 && (
+                            <span className="push-badge">Pushed {task.pushCount}×</span>
+                        )}
+                        {task.category && task.category !== 'None' && (
+                            <span className="task_meta task_meta--project">
+                                <span className="task_project_hash" style={{ color: projectColor(task.category) }}>#</span>
+                                {task.category}
+                            </span>
+                        )}
+                    </div>
+                    {warnTask && warnTask.id === task.id && (
+                        <div className="subtask-warning">
+                            {warnTask.message}
                         </div>
                     )}
                 </div>
-            )}
+    );
+
+    const renderTask = (task, index) => (
+        <Draggable isDragDisabled={!!task.boardId} key={task.id} draggableId={task.id.toString()} index={index}>
+            {provided => taskCard(task, provided)}
         </Draggable>
     );
 
@@ -324,95 +496,131 @@ function TodayView() {
 
     return (
         <div className={`today-view ${theme}`}>
-            <DragDropContext onDragEnd={onDragEnd}>
-                {/* Tasks Column */}
-                <div className="tasks-column">
+            {todayGoalStrip.length > 0 && (
+                <div className="today-goal-strip" aria-label="Goals with work today">
+                    {todayGoalStrip.map(({ goal, taskCount }) => (
+                        <button
+                            key={goal.id}
+                            type="button"
+                            className="goal-strip-chip"
+                            onClick={() => openGoal(goal.id)}
+                            title={`Open ${goal.title}`}
+                        >
+                            <span className="goal-strip-name">{goal.title}</span>
+                            <span className="goal-strip-progress">{goalProgressLabel(goal)}</span>
+                            <span className="goal-strip-count">
+                                {taskCount} task{taskCount === 1 ? '' : 's'}
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+            {/* Day budget header: every task scheduled today (unassigned +
+                time slots), deduped by id. Overdue is deliberately excluded —
+                it lives outside the 3h budget. */}
+            <DayCapacityBar tasks={todayBarTasks} />
+            <div className="today-main">
+                <DragDropContext onDragEnd={onDragEnd}>
+                    {/* Tasks Column */}
+                    <div className="tasks-column">
 
-                    {/* Overdue Section */}
-                    {overdueTasks.length > 0 && (
-                        <div className="overdue-section">
-                            <h3>Overdue <span className="today-count">{overdueTasks.length}</span></h3>
-                            <Droppable droppableId="overdue">
+                        {/* Overdue Section */}
+                        {overdueTasks.length > 0 && (
+                            <div className="overdue-section">
+                                <h3>Overdue <span className="today-count">{overdueTasks.length}</span></h3>
+                                <Droppable droppableId="overdue">
+                                    {(provided) => (
+                                        <div
+                                            ref={provided.innerRef}
+                                            {...provided.droppableProps}
+                                            className="overdue-list"
+                                        >
+                                            {overdueTasks.map((task, index) => renderTask(task, index))}
+                                            {provided.placeholder}
+                                        </div>
+                                    )}
+                                </Droppable>
+                            </div>
+                        )}
+
+                        {/* Unassigned Tasks */}
+                        <div className="unassigned-section">
+                            <h3>Tasks {todayTasks.length > 0 && <span className="today-count">{todayTasks.length}</span>}</h3>
+                            <Droppable droppableId="unassigned">
                                 {(provided) => (
                                     <div
                                         ref={provided.innerRef}
                                         {...provided.droppableProps}
-                                        className="overdue-list"
+                                        className="unassigned-list"
                                     >
-                                        {overdueTasks.map((task, index) => renderTask(task, index))}
+                                        {todayTasks.map((task, index) => renderTask(task, index))}
                                         {provided.placeholder}
                                     </div>
                                 )}
                             </Droppable>
+                            <DoneTasks tasks={done} total={scheduled.length}>
+                                {task => taskCard(task)}
+                            </DoneTasks>
                         </div>
-                    )}
-
-                    {/* Unassigned Tasks */}
-                    <div className="unassigned-section">
-                        <h3>Tasks {todayTasks.length > 0 && <span className="today-count">{todayTasks.length}</span>}</h3>
-                        <Droppable droppableId="unassigned">
-                            {(provided, snapshot) => (
-                                <div
-                                    ref={provided.innerRef}
-                                    {...provided.droppableProps}
-                                    className={`unassigned-list${snapshot.isDraggingOver ? ' dragging-over' : ''}`}
-                                >
-                                    {todayTasks.length === 0 && !snapshot.isDraggingOver && (
-                                        <div className="today-empty">Nothing unscheduled. Drag a task here to unschedule it.</div>
-                                    )}
-                                    {todayTasks.map((task, index) => renderTask(task, index))}
-                                    {provided.placeholder}
-                                </div>
-                            )}
-                        </Droppable>
                     </div>
-                </div>
 
-                {/* Schedule Column */}
-                <div className="schedule-column">
-                    <h3>Schedule</h3>
-                    <div className="slots-container">
-                        {TIME_SLOTS.map((slot) => {
-                            const isPast = isSlotInPast(slot);
-                            const lineStyle = getCurrentTimeLineStyle(slot);
-                            const hasTasks = assignedTasks[slot] && assignedTasks[slot].length > 0;
+                    {/* Schedule Column */}
+                    <div className="schedule-column">
+                        <h3>Schedule</h3>
+                        <div className="slots-container">
+                            {TIME_SLOTS.map((slot) => {
+                                const isPast = isSlotInPast(slot);
+                                const lineStyle = getCurrentTimeLineStyle(slot);
+                                const hasTasks = assignedTasks[slot] && assignedTasks[slot].length > 0;
 
-                            // Hide past slots if they have no tasks
-                            if (isPast && !hasTasks) {
-                                return null;
-                            }
+                                // Hide past slots if they have no tasks
+                                if (isPast && !hasTasks) {
+                                    return null;
+                                }
 
-                            return (
-                                <div key={slot} className="time-slot">
-                                    <div className="slot-label">
-                                        {slot}
-                                    </div>
-                                    <Droppable droppableId={slot}>
-                                        {(provided, snapshot) => (
-                                            <div
-                                                ref={provided.innerRef}
-                                                {...provided.droppableProps}
-                                                className={`slot-droppable${snapshot.isDraggingOver ? ' dragging-over' : ''}${isPast ? ' past' : ''}`}
-                                            >
-                                                {/* Current-time line */}
-                                                {lineStyle && (
-                                                    <div className="current-time-line" style={{ top: lineStyle.top }} />
-                                                )}
+                                return (
+                                    <div key={slot} className="time-slot">
+                                        <div className="slot-label">
+                                            {slot}
+                                        </div>
+                                        <Droppable droppableId={slot}>
+                                            {(provided, snapshot) => (
+                                                <div
+                                                    ref={provided.innerRef}
+                                                    {...provided.droppableProps}
+                                                    className={`slot-droppable${snapshot.isDraggingOver ? ' dragging-over' : ''}${isPast ? ' past' : ''}`}
+                                                >
+                                                    {/* Current-time line */}
+                                                    {lineStyle && (
+                                                        <div className="current-time-line" style={{ top: lineStyle.top }} />
+                                                    )}
 
-                                                {/* Content */}
-                                                <div className="slot-content">
-                                                    {assignedTasks[slot] && assignedTasks[slot].map((task, index) => renderTask(task, index))}
+                                                    {/* Content */}
+                                                    <div className="slot-content">
+                                                        {assignedTasks[slot] && assignedTasks[slot].map((task, index) => renderTask(task, index))}
+                                                    </div>
+                                                    {provided.placeholder}
                                                 </div>
-                                                {provided.placeholder}
-                                            </div>
-                                        )}
-                                    </Droppable>
-                                </div>
-                            );
-                        })}
+                                            )}
+                                        </Droppable>
+                                    </div>
+                                );
+                            })}
+                        </div>
                     </div>
-                </div>
-            </DragDropContext>
+                </DragDropContext>
+            </div>
+            <CustomContextMenu
+                visible={contextMenu.visible}
+                x={contextMenu.x}
+                y={contextMenu.y}
+                task={contextMenu.task}
+                onClose={handleCloseContextMenu}
+                onMarkInProgress={handleMarkInProgress}
+                onToggleLongTerm={handleToggleLongTerm}
+                onEdit={handleEdit}
+                onPush={handlePush}
+            />
         </div>
     );
 }

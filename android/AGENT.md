@@ -11,7 +11,7 @@ All files under `android/`.
 ## Local Contracts
 
 - Room (`data/`) is the UI's source of truth; every local edit goes through `TaskRepository`, which stamps `updatedAt`, sets `dirty`, generates `uuid` for new tasks and turns deletes into tombstones
-- Sync (`sync/SyncEngine.kt`) uses only `GET /todo/sync/changes` and `POST /todo/sync/push` (contract: `plan/backend-endpoints.md` §3); conflicts resolve per task by last write wins on `updatedAt`
+- Sync (`sync/SyncEngine.kt`) uses only `GET /todo/sync/changes` and `POST /todo/sync/push` (contract: `backend-springboot/AGENT.md`, Sync); conflicts resolve per task by last write wins on `updatedAt`
 - The phone never creates recurring occurrences — the backend does, and they arrive on the next sync
 - Reminders fire at `taskDate + assignedTime − reminderMinutesBefore` (device time zone), computed in `reminders/ReminderCalculator.kt`; all alarms are rebuilt after every sync/edit and on boot, time and time-zone changes
 - Theme (`ui/theme/`) mirrors `frontend-next/styles/tokens.scss` per `plan/design-system.md`; dynamic colour stays off

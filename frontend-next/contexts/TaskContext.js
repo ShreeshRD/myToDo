@@ -1,8 +1,9 @@
 'use client'
 
-import React, { createContext, useContext, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import useTaskManagement from '../hooks/useTaskManagement';
-import { addTask, editTask } from "../lib/agentClient";
+import { addTask, updateTaskFields, getSubtaskCounts } from "../service";
+import { timerChanged } from "../lib/inProgressTimer";
 import { useUI } from './UIContext';
 import { calculatePredecessorUnfiltered } from '../lib/dragUtils';
 
@@ -12,11 +13,36 @@ export const useTasks = () => useContext(TaskContext);
 
 export const TaskProvider = ({ children }) => {
     const taskManagement = useTaskManagement();
-    const { darkMode } = useUI();
+    const { darkMode, theme } = useUI();
     const [selectedProjects, setSelectedProjects] = useState([]);
     const [showPopup, setShowPopup] = useState(false);
     const [popupDate, setPopupDate] = useState("");
     const [popupTaskItem, setPopupTaskItem] = useState(null);
+    const [detailTaskId, setDetailTaskId] = useState(null);
+    const [subtaskCounts, setSubtaskCounts] = useState({});
+    const [pushTaskItem, setPushTaskItem] = useState(null);
+
+    // Checklist badges for every task row, refreshed whenever the task lists
+    // reload so totals stay correct without a per-row request.
+    const refreshSubtaskCounts = useCallback(async () => {
+        try {
+            const rows = await getSubtaskCounts();
+            const next = {};
+            (Array.isArray(rows) ? rows : []).forEach(({ taskId, total, done }) => {
+                next[taskId] = { total, done };
+            });
+            setSubtaskCounts(next);
+        } catch (err) {
+            console.error('getSubtaskCounts backend failed:', err);
+        }
+    }, []);
+
+    useEffect(() => {
+        // Defer one tick: the fetch resolves later and must not set state during
+        // the effect body (cascading-render guard).
+        const timer = setTimeout(refreshSubtaskCounts, 0);
+        return () => clearTimeout(timer);
+    }, [refreshSubtaskCounts, taskManagement.taskDays, taskManagement.completedTasks, taskManagement.overdueTasks]);
 
     const toggleProject = (project) => {
         setSelectedProjects(prev => {
@@ -66,33 +92,95 @@ export const TaskProvider = ({ children }) => {
         setShowPopup(true);
     };
 
-    const onPopupClose = async (editId = -1, taskDate, taskName = '', dateChoice, projectChoice = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, _taskOrder = 0, assignedTime = null, inProgress = false, timeTaken = 0, longTerm = false, reminderMinutesBefore = null) => {
-        if (taskName.trim() !== '') {
-            // A reminder needs a time; the backend stores both
-            const reminder = assignedTime ? reminderMinutesBefore : null;
-            const isEdit = editId !== -1 && editId !== "-1" && editId !== null && editId !== undefined;
+    // Resolve the live task so the drawer reflects list edits and completion.
+    const findTaskById = (id) => {
+        if (id === null || id === undefined) return null;
+        const targetId = id.toString();
+        for (const date in taskManagement.taskDays) {
+            const match = taskManagement.taskDays[date].find(t => t.id.toString() === targetId);
+            if (match) return match;
+        }
+        for (const date in taskManagement.completedTasks) {
+            const match = taskManagement.completedTasks[date].find(t => t.id.toString() === targetId);
+            if (match) return match;
+        }
+        return (taskManagement.overdueTasks.overdue || []).find(t => t.id.toString() === targetId) || null;
+    };
 
-            if (isEdit) {
-                // Edit in place so the task keeps its id and uuid for sync clients
+    const detailTask = findTaskById(detailTaskId);
+
+    const openDetail = (task) => {
+        if (task && task.id !== undefined && task.id !== null) {
+            setDetailTaskId(task.id);
+        }
+    };
+
+    const closeDetail = () => setDetailTaskId(null);
+
+    // Push dialog: only open tasks can be pushed ("not in my hands").
+    const openPush = (task) => {
+        if (task && task.id !== undefined && task.id !== null && !task.complete) {
+            setPushTaskItem(task);
+        }
+    };
+
+    const closePush = () => setPushTaskItem(null);
+
+    const handlePushed = async () => {
+        timerChanged();
+        setPushTaskItem(null);
+        await taskManagement.fetchTasks();
+        refreshSubtaskCounts();
+    };
+
+    // If the open detail task is deleted, findTaskById returns null and the
+    // drawer hides itself; detailTaskId is cleared the next time a task is opened.
+
+    const onPopupClose = async (taskID = -1, taskName = '', dateChoice, projectChoice = "None", priority = 0, repeatType = "NONE", repeatDuration = 0, taskOrder = 0, assignedTime = null, inProgress = false, timeTaken = 0, longTerm = false, goalId = null, estimatedMinutes = null, skillId = null, reminderMinutesBefore = null) => {
+        // A reminder needs a time; the backend stores both
+        const reminder = assignedTime ? reminderMinutesBefore : null;
+        const isEditing = taskID !== -1 && taskID !== "-1" && taskID !== null && taskID !== undefined;
+
+        if (taskName.trim() !== '') {
+            if (isEditing) {
+                // Update in place so the task keeps its ID. History, subtasks and
+                // push chains all depend on a stable identity.
                 try {
-                    await editTask(editId, taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, assignedTime, reminder);
+                    const result = await updateTaskFields(taskID, {
+                        taskName,
+                        taskDate: dateChoice,
+                        category: projectChoice,
+                        priority: String(priority),
+                        repeatType,
+                        repeatDuration: String(repeatDuration),
+                        dayOrder: String(taskOrder),
+                        assignedTime: assignedTime || "null",
+                        reminderMinutesBefore: reminder == null ? "null" : String(reminder),
+                        goalId: goalId == null ? "null" : String(goalId),
+                        estimatedMinutes: estimatedMinutes == null ? "null" : String(estimatedMinutes),
+                        skillId: skillId == null ? "null" : String(skillId),
+                    });
+                    if (result?.status?.startsWith('Error')) throw new Error(result.status);
+                    await taskManagement.fetchTasks();
                 } catch (err) {
-                    console.error('editTask backend failed:', err);
-                    return;
+                    console.error('updateTaskFields backend failed:', err);
+                    window.alert('Could not save changes. Please try again.');
+                    return false;
                 }
-                await taskManagement.fetchTasks();
             } else {
                 let task;
                 try {
-                    task = await addTask(taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, assignedTime, reminder);
+                    task = await addTask(taskName, dateChoice, projectChoice, priority, repeatType, repeatDuration, longTerm, goalId, estimatedMinutes, skillId, assignedTime, reminder);
                 } catch (err) {
                     console.error('addTask backend failed:', err);
-                    return;
+                    window.alert('Could not create task. Please try again.');
+                    return false;
                 }
 
                 if (inProgress) {
                     task.inProgress = true;
                     await taskManagement.updateBackend(task.id, "inProgress", true);
+                    timerChanged();
                 }
 
                 if (timeTaken > 0) {
@@ -157,12 +245,9 @@ export const TaskProvider = ({ children }) => {
     };
 
     const updateTaskWithDeletedProjectCheck = async (id, field, value, date) => {
-        if (field === "complete" && value === true) {
-            await taskManagement.updateTask(id, "inProgress", false, date);
-        }
-
-        // Normal update
-        await taskManagement.updateTask(id, field, value, date);
+        // Normal update (complete=true also clears inProgress inside updateTask).
+        // Pass through failed so callers (e.g. Notes save) can retry.
+        return taskManagement.updateTask(id, field, value, date);
     };
 
     const handleDragEnd = (result) => {
@@ -223,14 +308,42 @@ export const TaskProvider = ({ children }) => {
             setPopupTaskItem,
             callPopup,
             onPopupClose,
+            detailTask,
+            openDetail,
+            closeDetail,
+            pushTaskItem,
+            openPush,
+            closePush,
+            handlePushed,
+            subtaskCounts,
+            refreshSubtaskCounts,
             darkMode,
             selectedProjects,
+            setSelectedProjects,
             toggleProject,
             deleteTasksByCategory,
             clearCategoryForTasks,
             handleDragEnd // Override the one from taskManagement
         }}>
             {children}
+            {taskManagement.practiceRequest && <dialog ref={(node) => { if (node && !node.open) node.showModal(); }} onCancel={() => taskManagement.practiceRequest.resolve(null)} className={`practice-completion confirm-card ${theme}`} aria-label="Log practice">
+                <form onSubmit={(event) => {
+                    event.preventDefault();
+                    const data = new FormData(event.currentTarget);
+                    taskManagement.practiceRequest.resolve({ practiceMinutes: data.get('minutes'), practiceRating: data.get('rating') });
+                }}>
+                    <h3 className="confirm-title">Log practice</h3>
+                    <p className="confirm-message">{taskManagement.practiceRequest.name}</p>
+                    <label>Duration (minutes) <input autoFocus name="minutes" type="number" min="1" step="1" required /></label>
+                    <fieldset><legend>Rating</legend><div className="practice-ratings">
+                        {[1, 2, 3, 4, 5].map(n => <label key={n}><input type="radio" name="rating" value={n} required /><span>{n}</span></label>)}
+                    </div></fieldset>
+                    <div className="confirm-actions">
+                        <button className="confirm-cancel" type="button" onClick={() => taskManagement.practiceRequest.resolve(null)}>Cancel</button>
+                        <button className="btn btn-primary" type="submit">Log and complete</button>
+                    </div>
+                </form>
+            </dialog>}
         </TaskContext.Provider>
     );
 };

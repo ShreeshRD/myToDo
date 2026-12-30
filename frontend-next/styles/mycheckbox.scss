@@ -79,3 +79,8 @@
     &.p3 { --ring: var(--p3); border-width: 2px; }
     &.p4 { --ring: var(--p4); border-width: 2px; }
 }
+
+.checkmark.disabled {
+    cursor: default;
+    opacity: 0.55;
+}
